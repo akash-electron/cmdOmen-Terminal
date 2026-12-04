@@ -1,0 +1,467 @@
+"""Integration checks against a real terminal and an isolated zsh profile."""
+
+import errno
+import fcntl
+import os
+from pathlib import Path
+import pty
+import pwd
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+
+BIN = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(__file__).resolve().parents[1] / "bin" / "cmdomen.js"
+PROMPT = rb"\x1b\[\?2004h"
+RIGHT = b"\x1b[C"
+NEXT = b"\x1b/"
+GHOST = rb"\x1b\[0;38;5;[0-9]+;48;5;[0-9]+m"
+CLEAR_ROW = rb"\x1b\[2K(?:\x1b\[[0-9;]+m| |\xe2\x94\x82)*"
+
+
+class Terminal:
+    def __init__(self, home, cwd, *args, dotdir=None, apple_terminal=False, extra_env=None):
+        env = {**os.environ, "HOME": str(home), "TERM": "xterm-256color"}
+        for key in ("CMDOMEN_SESSION", "CMDOMEN_NATIVE_PROMPT", "CMDOMEN_SUGGEST_STYLE", "COLORTERM", "NO_COLOR", "TERM_PROGRAM", "ZDOTDIR"):
+            env.pop(key, None)
+        if dotdir is not None:
+            env["ZDOTDIR"] = str(dotdir)
+        if apple_terminal:
+            env["TERM_PROGRAM"] = "Apple_Terminal"
+            env["TERM_SESSION_ID"] = "cmdomen-fixture"
+            env["COLORTERM"] = "truecolor"
+        if extra_env is not None:
+            env.update(extra_env)
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            os.chdir(cwd)
+            os.execvpe("node", ["node", str(BIN), *args], env)
+        self.resize(32, 180)
+        self.pending = b""
+        self.exited = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.fd is not None:
+            os.close(self.fd)
+        if not self.exited:
+            try:
+                os.kill(self.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            os.waitpid(self.pid, 0)
+
+    def send(self, data):
+        os.write(self.fd, data)
+
+    def resize(self, rows, cols):
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def read(self, seconds):
+        if not select.select([self.fd], [], [], max(0, seconds))[0]:
+            return False
+        try:
+            chunk = os.read(self.fd, 65536)
+        except OSError as err:
+            if err.errno != errno.EIO:
+                raise
+            return False
+        self.pending += chunk
+        return bool(chunk)
+
+    def expect(self, pattern, timeout=4):
+        deadline = time.monotonic() + timeout
+        while True:
+            match = re.search(pattern, self.pending)
+            if match:
+                before = self.pending[:match.start()]
+                self.pending = self.pending[match.end():]
+                return before
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not self.read(remaining):
+                raise AssertionError(f"Expected {pattern!r}; received {self.pending[-1500:]!r}")
+
+    def expect_frame_updates(self, *patterns, timeout=4):
+        # An OSC hint and the shell's glyphs can land in separate frames.
+        deadline = time.monotonic() + timeout
+        while patterns:
+            matches = [re.search(pattern, self.pending) for pattern in patterns]
+            if all(matches):
+                self.pending = self.pending[max(match.end() for match in matches):]
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not self.read(remaining):
+                missing = [pattern for pattern, match in zip(patterns, matches) if not match]
+                raise AssertionError(f"Missing frame updates {missing!r}; received {self.pending[-1500:]!r}")
+
+    def command(self, command, result=None):
+        self.send(command + b"\r")
+        if result is not None:
+            self.expect(rb"\r\n" + re.escape(result) + rb"\r\n")
+        return self.expect(PROMPT)
+
+    def exit(self, code=0):
+        self.send(f"exit {code}\r".encode())
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and self.read(deadline - time.monotonic()):
+            pass
+        assert self.wait_for_exit() == code
+
+    def wait_for_exit(self):
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.exited = True
+                return os.waitstatus_to_exitcode(status)
+            time.sleep(0.02)
+        raise AssertionError("CmdOmen did not exit")
+
+    def disconnect(self):
+        os.close(self.fd)
+        self.fd = None
+        return self.wait_for_exit()
+
+
+def private_session(home, here, history):
+    before = history.read_bytes()
+    with Terminal(home, here, "--plain", "--private") as shell:
+        shell.expect_frame_updates(PROMPT, rb"Disk [0-9.]+ [GM]iB free", rb"CPU [0-9]+%")
+        shell.command(b"echo persisted-" + RIGHT, b"persisted-")
+
+        shell.command(b"echo omen-command", b"omen-command")
+        shell.send(b"echo om")
+        shell.expect(rb"\x1b\[90mcho omen-command")
+        shell.send(b"\x07\r")  # Ctrl+G dismisses rather than accepting.
+        shell.expect(rb"\r\nom\r\n")
+        shell.expect(PROMPT)
+
+        shell.send(b"echo ome")
+        shell.expect(rb"\x1b\[90mcho om")
+        shell.send(RIGHT)
+        # The suggestion itself is never executed by the acceptance key.
+        while shell.read(0.12):
+            pass
+        assert b"\r\nomen-command\r\n" not in shell.pending
+        shell.send(b"\r")
+        shell.expect(rb"\r\nomen-command\r\n")
+        shell.expect(PROMPT)
+
+        assert b"CPU " not in shell.command(b"omen-stats off")
+        shell.command(b"omen-stats", b"Live stats are off. Use omen-stats on or off.")
+        shell.send(b"omen-stats on\r")
+        shell.expect_frame_updates(PROMPT, rb"Disk [0-9.]+ [GM]iB free")
+
+        shell.send(b"/bin/sh -c 'echo interrupt-ready; exec sleep 10'\r")
+        shell.expect(rb"\r\ninterrupt-ready\r\n")
+        shell.send(b"\x03")
+        shell.expect(PROMPT)
+        shell.exit(7)
+    assert history.read_bytes() == before
+    print("ok: live metrics, suggestion keys, interrupt, exit code, and private history")
+
+
+def regular_session(home, first, dotdir):
+    with Terminal(home, first, "--plain", "--no-stats", dotdir=dotdir, apple_terminal=True) as shell:
+        shell.expect(rb"fixture % ")
+        output = shell.expect(PROMPT)
+        assert b"fixture-right" in output and b"CPU " not in output, output
+
+        shell.send(b"echo persisted-")
+        shell.expect(rb"\x1b\[90mcho persisted-needle")
+        shell.send(RIGHT + b"\r")
+        shell.expect(rb"\r\npersisted-needle\r\n")
+        shell.expect(PROMPT)
+
+        shell.command(b"echo pick-from-a", b"pick-from-a")
+        shell.command(b"cd ../second")
+        shell.command(b"echo pick-from-b", b"pick-from-b")
+        shell.command(b"cd ../first")
+        shell.send(b"echo pick-" + RIGHT + b"\r")
+        shell.expect(rb"\r\npick-from-a\r\n")
+        shell.expect(PROMPT)
+        shell.exit()
+    assert not (home / "own profile" / ".zsh_sessions").exists()
+    print("ok: custom ZDOTDIR, saved history with 10,000 entries, and Git project ranking")
+
+
+def workspace_session(home, cwd):
+    with Terminal(home, cwd, "--private", apple_terminal=True) as shell:
+        shell.expect(rb"\x1b\[\?1049h")
+        shell.expect(rb"CmdOmen")
+        username = re.sub(r"[^a-zA-Z0-9_.-]", "_", pwd.getpwuid(os.geteuid()).pw_name)[:24]
+        shell.expect(re.escape(f"@{username}".encode()))
+        shell.expect_frame_updates(rb"Git work", rb"Disk [0-9.]+ [GM]iB free", rb"Ready for input")
+
+        shell.send(b"echo workspace-done\r")
+        shell.expect(CLEAR_ROW + rb"workspace-done")
+        shell.send(b"echo workspace-")
+        shell.expect_frame_updates(rb"workspace-" + GHOST + rb"done", rb"Project history")
+        shell.send(RIGHT + b"\r")
+        shell.expect(CLEAR_ROW + rb"workspace-done")
+
+        for prefix, tail, description in (
+            (b"git stat", b"us", b"Show working tree changes"),
+            (b"gh pr li", b"st", b"List pull requests"),
+            (b"ls -l", b"a", b"List files and hidden entries"),
+            (b"journalctl -n ", b"50", b"Read the last 50 system log"),
+        ):
+            shell.send(prefix)
+            shell.expect_frame_updates(re.escape(prefix) + GHOST + re.escape(tail), re.escape(description))
+            shell.send(b"\x15")  # Clear without executing a catalog command.
+            shell.expect(rb"Try cd, git, or gh")
+
+        shell.send(b"cd ")
+        shell.expect_frame_updates(rb"cd " + GHOST + rb"alpha", rb"Folder 1/3")
+        shell.send(NEXT)
+        shell.expect_frame_updates(rb"cd " + GHOST + re.escape(b"release\\ notes\\;2026"), rb"Folder 2/3")
+        shell.send(NEXT)
+        shell.expect_frame_updates(rb"cd " + GHOST + rb"\.\.", rb"Go up one directory")
+        shell.send(b".")
+        shell.expect(rb"cd \." + GHOST + rb"\.")
+        shell.send(b"\x15cd alpha/ne")
+        shell.expect(rb"cd alpha/ne" + GHOST + rb"sted")
+        shell.send(b"\x15cd ./READ")
+        shell.expect(rb"cd \./READ +\x1b\[[0-9;]+m")  # A file is not a cd candidate.
+        shell.send(b"\x15cd ~/de")
+        shell.expect(rb"cd ~/de" + GHOST + rb"velopment")
+        shell.send(b"\x15cd " + str(cwd / "alp").encode())
+        shell.expect(rb"/alp" + GHOST + rb"ha")
+        shell.send(b"\x15cd \"release n")
+        shell.expect(rb'cd "release n' + GHOST + rb'otes;2026"')
+        shell.send(RIGHT)
+        shell.expect_frame_updates(rb'cd "release notes;2026"', rb"Try cd, git, or gh")  # Not executed.
+        shell.send(b"\rpwd\r")
+        shell.expect(CLEAR_ROW + re.escape(str(cwd / "release notes;2026").encode()))
+        shell.send(b"cd .")
+        shell.expect(rb"cd \." + GHOST + rb"\.")
+        shell.send(RIGHT + b"\r")
+
+        shell.send(b"\x1d")
+        shell.expect_frame_updates(rb"Command palette", rb"Hide live stats")
+        shell.send(b"\x1b[B\r")
+        shell.expect(rb"Live stats hidden")
+
+        # A resize changes the visible workspace and the inner terminal size.
+        shell.resize(20, 96)
+        shell.expect(rb"CmdOmen")
+        shell.send(b"stty size\r")
+        shell.expect(CLEAR_ROW + rb"15 62")
+
+        shell.send(b'/bin/sh -c \'printf "\\033[?1049hAPP-PANE"; read answer; printf "\\033[?1049l"\'\r')
+        child_frame = shell.expect(CLEAR_ROW + rb"APP-PANE")
+        assert b"\x1b[?1049h" not in child_frame and b"\x1b[?1049l" not in child_frame
+        shell.send(b"\r")
+        shell.expect(rb"Ready for input")
+
+        shell.send(b"\x04")  # Empty-prompt Ctrl+D must not return to the host shell.
+        retained = shell.expect(rb"Type exit or choose Exit CmdOmen")
+        assert b"\x1b[?1049l" not in retained
+
+        shell.resize(12, 76)
+        shell.expect(rb"CmdOmen")
+        shell.send(b"stty size\r")
+        shell.expect(CLEAR_ROW + rb"5 70")
+
+        shell.resize(20, 96)
+        shell.expect(rb"CmdOmen")
+
+        shell.send(b"seq 10001 14000\r")
+        shell.expect(CLEAR_ROW + rb"14000")
+        shell.send(b"\x1b[5;2~")
+        shell.expect(rb"14 lines back")
+        shell.send(b"\x1b[6;2~")
+        shell.expect(rb"Ctrl\+\]\x1b\[[0-9;]+m Commands")
+
+        shell.send(b"/bin/sh -c 'echo workspace-interrupt; exec sleep 10'\r")
+        shell.expect(CLEAR_ROW + rb"workspace-interrupt")
+        shell.send(b"\x03")
+        shell.expect(rb"Ready for input")
+
+        shell.send(b"\x1dq")
+        shell.expect_frame_updates(rb"Exit this workspace\?", rb"Keep working")
+        shell.send(b"\r")
+        shell.expect(rb"Ready for input")
+
+        shell.send(b"exit 5\r")
+        shell.expect(rb"\x1b\[\?1049l")
+        assert shell.wait_for_exit() == 5
+    print("ok: full-screen workspace, suggestions, menu, resize, scrollback, and terminal restore")
+
+
+def palette_exit(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats") as shell:
+        shell.expect(rb"Ready for input")
+        shell.send(b"\x1dq")
+        shell.expect_frame_updates(rb"Exit this workspace\?", rb"Keep working")
+        shell.send(b"\x1b[B\r")
+        shell.expect(rb"\x1b\[\?1049l")
+        assert shell.wait_for_exit() == 0
+    print("ok: confirmed palette exit restores the host terminal")
+
+
+def workspace_scroll(home, cwd):
+    with Terminal(home, cwd, ".", "--private", "--no-stats", apple_terminal=True) as shell:
+        startup = shell.expect(rb"\x1b\[\?1002h")
+        assert b"\x1b[?1049h" in startup and b"\x1b[?1006h" in startup
+        shell.expect(rb"Ready for input")
+        shell.send(b"seq 20101 20150\r")
+        shell.expect(CLEAR_ROW + rb"20150")
+
+        # A wheel gesture over the sidebar is ignored; only the second report moves the output.
+        shell.send(b"\x1b[<64;150;6M\x1b[<64;10;6M")
+        moved = shell.expect(rb"3 lines back")
+        assert b"\x1b[?1049l" not in moved and b"CmdOmen" not in moved
+        shell.expect(rb"\x1b\[4;1H\x1b\[0m" + CLEAR_ROW + rb"20122")
+
+        shell.send(b"\x1b[M" + bytes((65 + 32, 130 + 32, 6 + 32)))  # Legacy wheel down.
+        shell.expect(rb"\x1b\[4;1H\x1b\[0m" + CLEAR_ROW + rb"20125")
+        shell.send(b"echo still-\x1b[<0;10;6M\x1b[<0;10;6mtyping\r")
+        shell.expect(CLEAR_ROW + rb"still-typing")
+        shell.send(b"exit\r")
+        shutdown = shell.expect(rb"\x1b\[\?1049l")
+        assert b"\x1b[?1002l\x1b[?1006l" in shutdown
+        assert shell.wait_for_exit() == 0
+    print("ok: the wheel moves shell output within a fixed workspace")
+
+
+def editing_session(home, cwd):
+    tools = home / "test-bin"
+    tools.mkdir()
+    clipboard = home / "clipboard.txt"
+    for name in ("pbcopy", "wl-copy"):
+        helper = tools / name
+        helper.write_text('#!/bin/sh\n/bin/cat > "$CMDOMEN_TEST_CLIPBOARD"\n')
+        helper.chmod(0o700)
+    env = {
+        "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+        "WAYLAND_DISPLAY": "cmdomen-test",
+        "CMDOMEN_TEST_CLIPBOARD": str(clipboard),
+    }
+    folder = "release notes;2026"
+    with Terminal(home, cwd, folder, "--private", "--no-stats", apple_terminal=True, extra_env=env) as shell:
+        shell.expect(rb"Ready for input")
+        shell.send(b"echo select-this\r")
+        shell.expect(rb"\x1b\[5;1H\x1b\[0m" + CLEAR_ROW + rb"select-this")
+        shell.send(b"\x1b[<0;4;5M\x1b[<32;14;5M")
+        shell.expect(rb"\x1b\[0;38;5;189;48;5;54mselect-this")
+        assert not clipboard.exists()
+        shell.send(b"\x1b[<0;14;5m")
+        shell.expect(rb"Copied to clipboard")
+        assert clipboard.read_text() == "select-this"
+
+        shell.send(b"pwd\r")
+        shell.expect(CLEAR_ROW + re.escape(str(cwd / folder).encode()))
+
+        shell.send(b"\x1b[200~echo single-line\x1b[201~\r")
+        shell.expect(CLEAR_ROW + rb"single-line")
+
+        executed = home / "paste-ran"
+        paste = b"# Comment\n" * 38 + b'echo paste-ran-marker; : >"$HOME/paste-ran"\n'
+        shell.send(b"\x1b[200~" + paste + b"\x1b[201~")
+        shell.expect_frame_updates(rb"\x1b\[0;1;38;5;183;48;5;54m \[39 lines pasted\]", rb"Review paste")
+        assert not executed.exists()
+        shell.send(b"\r")
+        shell.expect(rb"echo paste-ran-marker")
+        assert not executed.exists()
+        shell.send(b"\r")
+        shell.expect(CLEAR_ROW + rb"paste-ran-marker")
+        assert executed.exists()
+
+        shell.send(b"\x1b[200~echo discard\r\n# cancel\x1b[201~")
+        shell.expect(rb"\[2 lines pasted\]")
+        shell.send(b"\x07echo kept\r")
+        shell.expect(CLEAR_ROW + rb"kept")
+
+        shell.send(b"cmdomen-fixture-missing\r")
+        shell.expect_frame_updates(rb"38;5;210;48;5;234mzsh: command not found: cmdomen-fixture-missing",
+                                   rb"38;5;210;48;5;234m\[exit 127\]")
+        shell.exit()
+    print("ok: directory launch, drag-to-copy, safe multiline review and red errors")
+
+
+def clear_workspace(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats", apple_terminal=True) as shell:
+        shell.expect(rb"Ready for input")
+        for key in (b"\x0c", b"\x1b[107;9u"):
+            shell.send(b"seq 30101 30150\r")
+            shell.expect(CLEAR_ROW + rb"30150")
+            shell.send(b"echo retained" + key)
+            shell.expect(rb"\x1b\[2J\x1b\[1;1H")
+            shell.expect(rb"CmdOmen")
+            shell.expect(rb"\x1b\[4;1H\x1b\[0m" + CLEAR_ROW + rb".*echo retained")
+            shell.send(b"\x1b[<64;10;5M\r")
+            result = shell.expect(rb"\x1b\[5;1H\x1b\[0m" + CLEAR_ROW + rb"retained")
+            assert b"lines back" not in result and b"30150" not in result
+        shell.send(b"fc -ln -2\r")
+        shell.expect(CLEAR_ROW + rb"\s*seq 30101 30150")
+        shell.exit()
+    print("ok: clear shortcuts reset the pane without deleting typed input or command history")
+
+
+def delete_shortcuts(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats", apple_terminal=True) as shell:
+        shell.expect(rb"Ready for input")
+
+        def check(keys, result):
+            shell.send(keys + b"\r")
+            shell.expect(CLEAR_ROW + re.escape(result) + rb" +\x1b\[")
+
+        check(b"bindkey -e; echo emacs-ready", b"emacs-ready")
+        check(b"echo word-kept remove\x1b[127;3u", b"word-kept")
+        check(b"echo control-word-kept remove\x17", b"control-word-kept")
+        check(b"echo char-keptX\x7f", b"char-kept")
+        check(b"drop echo line-kept\x01" + RIGHT * 5 + b"\x1b[127;9u", b"line-kept")
+        check(b"drop echo control-kept\x01" + RIGHT * 5 + b"\x15", b"control-kept")
+
+        check(b"bindkey -v; echo vi-ready", b"vi-ready")
+        check(b"echo vi-word-kept remove\x1b\x7f", b"vi-word-kept")
+        check(b"echo xterm-kept remove\x1b[27;3;127~", b"xterm-kept")
+        check(b"discard from vi\x1b[8;9uecho vi-line-kept", b"vi-line-kept")
+        shell.exit()
+    print("ok: single-character, word, and line deletion preserve the intended prompt text")
+
+
+with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
+    root = Path(folder)
+    home, first, second, dotdir = (root / name for name in ("home", "first", "second", "dot dir"))
+    for directory in home, first, second, dotdir:
+        directory.mkdir()
+    profile = home / "own profile"
+    profile.mkdir()
+    (dotdir / ".zshenv").write_text('export ZDOTDIR="$HOME/own profile"\n')
+    (profile / ".zshrc").write_text(
+        'HISTFILE="$HOME/saved_history"\nHISTSIZE=12000\nSAVEHIST=12000\n'
+        "PROMPT='fixture %# '\nRPROMPT='fixture-right'\n"
+    )
+    # If private mode accidentally loads ~/.zshrc, this prompt and file will reveal it.
+    (home / ".zshrc").write_bytes((profile / ".zshrc").read_bytes())
+    history = home / "saved_history"
+    history.write_text("".join(f"echo archived-{i}\n" for i in range(9999)) + "echo persisted-needle\n")
+    for directory in first, second:
+        subprocess.run(["git", "init", "-q", "-b", "work", str(directory)], check=True)
+    (first / "alpha" / "nested").mkdir(parents=True)
+    (first / "release notes;2026").mkdir()
+    (first / "README").touch()
+    (home / "development").mkdir()
+    delete_shortcuts(home, first)
+    workspace_scroll(home, first)
+    editing_session(home, first)
+    clear_workspace(home, first)
+    private_session(home, first, history)
+    regular_session(home, first, dotdir)
+    workspace_session(home, first)
+    palette_exit(home, first)
+    for mode in ((), ("--plain",)):
+        with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
+            shell.expect(PROMPT)
+            assert shell.disconnect() in (0, 1, -signal.SIGHUP, 128 + signal.SIGHUP)
+    print("ok: closing the terminal stops CmdOmen")

@@ -1,0 +1,6 @@
+/node_modules/
+/*.tgz
+/.DS_Store
+/shell/.zsh_sessions/
+/shell/.zsh_history*
+__pycache__/
