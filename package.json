@@ -1,7 +1,7 @@
 {
   "name": "cmdomen",
   "version": "0.5.1",
-  "description": "A full-screen zsh workbench with a command palette, inline suggestions, and live system metrics.",
+  "description": "A full-screen zsh terminal workbench with inline command suggestions, multiline paste review, drag-to-copy, and live system stats.",
   "type": "module",
   "bin": {
     "cmdOmen": "./bin/cmdomen.js"
@@ -16,11 +16,23 @@
   },
   "keywords": [
     "terminal",
+    "cli",
+    "tui",
     "zsh",
+    "developer-tools",
     "command-history",
     "autosuggestions",
-    "system-monitor"
+    "system-monitoring",
+    "macos"
   ],
+  "homepage": "https://github.com/akash-electron/cmdOmen-Terminal#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akash-electron/cmdOmen-Terminal.git"
+  },
+  "bugs": {
+    "url": "https://github.com/akash-electron/cmdOmen-Terminal/issues"
+  },
   "license": "UNLICENSED",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"

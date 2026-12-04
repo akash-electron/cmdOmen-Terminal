@@ -1,6 +1,10 @@
 # CmdOmen
 
-CmdOmen is a full-screen workbench for zsh. The terminal pane runs real programs, the sidebar shows your session and system, and the command palette keeps workspace controls one shortcut away. No daemon, cloud account, or changes to your shell profile.
+**A full-screen zsh terminal workbench with inline command suggestions, multiline paste review, drag-to-copy, and live system stats.**
+
+[Quick start](#quick-start) · [Features](#features) · [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
+
+CmdOmen runs real zsh and terminal programs without a daemon, a cloud account, or changes to your shell profile.
 
 ```text
  ◈  CmdOmen  / Workbench    Local zsh                                                  @dev
@@ -23,9 +27,16 @@ CmdOmen is a full-screen workbench for zsh. The terminal pane runs real programs
   Ctrl+] Commands  Right Insert  Ctrl+R History  Ctrl+L Clear                 exit  Leave
 ```
 
-## Try it locally
+## Features
 
-Requires Node.js 20+ and zsh 5.9+. The workspace uses a prebuilt PTY for macOS and Linux on x64/arm64. Tested on macOS. Native Windows is not supported for interactive mode.
+- **Find commands while you type.** Get project-aware history, Git and GitHub CLI suggestions, and real directory names. Right Arrow inserts a suggestion without running it.
+- **Keep the workbench in place.** Scroll command output inside the pane while the header and sidebar stay visible. See the current Git branch and live CPU, RAM, and disk stats at a glance.
+- **Copy by dragging, review before running.** A selection copies on release. Multiline pastes stay collapsed until you expand them for review.
+- **Choose how you work.** Use `--plain` for the enhanced zsh prompt without the full-screen UI, or `--private` to skip user startup files and saved history.
+
+## Quick start
+
+Requires Node.js 20+ and zsh 5.9+. Tested on macOS. Linux x64/arm64 is targeted but not yet verified. Native Windows is not supported for interactive mode.
 
 Clone the repository and run CmdOmen from source:
 
@@ -108,4 +119,10 @@ npm run test:pty      # Requires Python 3 and zsh 5.9+
 npm pack
 ```
 
-Use `npm exec --package ./cmdomen-0.5.1.tgz -- cmdOmen .` to try the archive locally without a global install. Once published, the intended entry point is `npx cmdomen`.
+CmdOmen is not published to npm. After `npm pack`, use `npm exec --package ./cmdomen-0.5.1.tgz -- cmdOmen .` to run the archive without a global install.
+
+## Feedback and license
+
+When [reporting a bug](https://github.com/akash-electron/cmdOmen-Terminal/issues/new), include your OS, terminal app, Node.js and zsh versions, and the steps to reproduce it. Remove private paths and command history from any logs you share.
+
+The repository is public, but no open-source license has been granted. The package is marked `UNLICENSED`.
