@@ -2,18 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import xterm from '@xterm/headless';
 import { createTheme, enterScreen, leaveScreen, paint, terminalLine } from '../lib/display.js';
-import { layout, readDirectory, readHint, workspaceLines } from '../lib/workbench.js';
+import { layout, readDirectory, readHint, tabShelf, workspaceLines } from '../lib/workbench.js';
 
 test('the workbench fits the host and preserves a real terminal at small sizes', () => {
-  for (const [cols, rows] of [[2, 1], [6, 4], [18, 8], [41, 10], [42, 10], [42, 12], [91, 19], [92, 19], [180, 32]]) {
+  for (const [cols, rows] of [[2, 1], [6, 4], [31, 8], [32, 5], [32, 6], [42, 10], [76, 12], [112, 23], [180, 32]]) {
     const size = layout(cols, rows);
     assert.ok(size.terminalRows >= 1 && size.terminalCols >= 2);
+    assert.equal(size.terminalX, size.rail ? size.rail + 1 : 0);
+    assert.equal(size.terminalX + size.terminalCols, cols);
+    assert.equal(size.terminalY + size.terminalRows + size.footer, rows);
     const shell = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
     try {
       for (const menu of [undefined, { index: 0, confirm: true }]) {
         const lines = workspaceLines({ size, screen: shell, menu, atPrompt: true, profile: 'somebody' });
         assert.equal(lines.length, rows);
-        assert.ok(lines.every((line) => size.framed ? line.length === cols : line.length <= cols),
+        assert.ok(lines.every((line) => line.length === cols),
           `misaligned row at ${cols}×${rows}`);
       }
     } finally {
@@ -51,11 +54,11 @@ test('the workbench colors unstyled diagnostics without replacing program colors
 });
 
 test('the theme paints text, explicit child colors, and the entire blank terminal surface', async () => {
-  const size = layout(70, 12);
+  const size = layout(96, 20);
   const shell = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
   const host = new xterm.Terminal({ allowProposedApi: true, cols: size.cols, rows: size.height });
   try {
-    await new Promise((done) => shell.write('x\x1b[31m界', done));
+    await new Promise((done) => shell.write(`x\x1b[31m界\x1b[0m\x1b[${size.terminalRows};${size.terminalCols}HZ`, done));
     const theme = createTheme('rgb');
     const lines = workspaceLines({ size, screen: shell, profile: 'tester', theme });
     await new Promise((done) => host.write('\x1b[?7l' + paint([], lines, null, true), done));
@@ -66,10 +69,13 @@ test('the theme paints text, explicit child colors, and the entire blank termina
     assert.equal(first.getCell(x + 1).getFgColor(), 1);
     assert.equal(first.getCell(x + 1).getBgColor(), 0x11171a);
     assert.equal(first.getCell(x + 3).getChars(), ' ');
-    assert.equal(first.getCell(1).getChars(), '│');
-    assert.equal(first.getCell(size.cols - 2).getChars(), '│');
-    assert.equal(buffer.getLine(size.terminalY + 1).getCell(size.cols - 3).getBgColor(), 0x11171a);
-    assert.match(buffer.getLine(0).translateToString(), /CmdOmen.*@tester/);
+    assert.equal(first.getCell(x).getChars(), 'x');
+    assert.equal(first.getCell(x - 1).getChars(), '│');
+    assert.equal(buffer.getLine(size.terminalY + 1).getCell(size.cols - 1).getBgColor(), 0x11171a);
+    const last = buffer.getLine(size.terminalY + size.terminalRows - 1);
+    assert.equal(last.getCell(size.cols - 1).getChars(), 'Z');
+    assert.equal(last.getCell(x - 1).getChars(), '│');
+    assert.match(buffer.getLine(0).translateToString(), /^ Tabs.*│.*CmdOmen.*@tester/);
   } finally {
     shell.dispose();
     host.dispose();
@@ -90,24 +96,56 @@ test('the command menu indicates focus even without colors', () => {
   }
 });
 
-test('the desktop rail groups shell context, telemetry and the active suggestion', () => {
+test('shell context, telemetry and the active suggestion stay on the terminal side', () => {
   const size = layout(112, 23);
   const screen = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
   try {
     const lines = workspaceLines({ size, screen, directory: '~/Developer/atlas', branch: 'main', atPrompt: true,
       showStats: true, stats: { cpuPercent: 50, memory: { usedBytesEstimate: 2 ** 30, totalBytes: 2 ** 32 }, disk: null },
       hint: readHint('hint=folder|2|3|Open directory') });
-    const text = lines.join('\n');
-    assert.ok(size.rail > 0);
-    assert.match(text, /Terminal.*Session/);
-    assert.match(text, /~\/Developer\/atlas/);
-    assert.match(text, /Git main/);
-    assert.match(text, /CPU 50%\s+───┄┄┄/);
-    assert.match(text, /Folder 2\/3/);
-    assert.match(text, /Right Insert.*Alt\+\/ Next/);
+    assert.match(lines[0], /^ Tabs \(1\).*│.*CmdOmen/);
+    assert.ok(lines.every((line) => line[size.terminalX - 1] === '│'));
+    const footer = lines.slice(-size.footer);
+    assert.ok(footer.every((line) => line.slice(0, size.rail).trim() === ''));
+    assert.match(footer[0].slice(size.terminalX), /Ready for input.*~\/Developer\/atlas.*Git main/);
+    assert.match(footer[1].slice(size.terminalX), /CPU 50%.*RAM 1\/4 GiB.*Disk --.*Folder 2\/3.*Open directory/);
+    assert.match(footer[2].slice(size.terminalX), /Right Insert.*Alt\+\/ Next/);
     assert.equal(readDirectory('cwd=/tmp/a\x1bb'), '/tmp/a?b');
   } finally {
     screen.dispose();
+  }
+});
+
+test('wide and narrow sidebars render each tab in two rows with bounded click targets', () => {
+  const tabs = Array.from({ length: 8 }, (_, index) => ({
+    directory: `/work/app-${index + 1}`, ready: true, atPrompt: index !== 6,
+  }));
+  const activeTab = tabs[7];
+  for (const size of [layout(112, 23), layout(42, 10), layout(32, 6)]) {
+    const screen = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
+    try {
+      const tabControls = tabShelf(size, tabs, activeTab);
+      const lines = workspaceLines({ size, screen, tabControls, activeTab, tabCount: tabs.length, activeNumber: 8 });
+      assert.ok(lines.every((line) => line.length === size.cols));
+      assert.equal(tabControls.visible.at(-1).tab, activeTab);
+      const { add } = tabControls;
+      assert.equal(lines[add.y - 1].slice(add.x - 1, add.x - 1 + add.width).trim(), '[+ New tab]');
+      for (const { tab, number, x, y, width, height, close } of tabControls.visible) {
+        assert.equal(height, 2);
+        assert.ok(x + width <= size.rail + 1);
+        assert.ok(y > tabControls.add.y && y + height <= size.height);
+        assert.equal(close.x + close.width, x + width);
+        const label = lines[y - 1].slice(x - 1, close.x - 1).trim();
+        const prefix = tab === activeTab ? width >= 17 ? '› ' : '›' : '';
+        assert.equal(label, `${prefix}${number} app-${number}`);
+        assert.equal(lines[close.y - 1].slice(close.x - 1, close.x - 1 + close.width), ' × ');
+        assert.equal(lines[y].slice(x - 1, x - 1 + width).trim(), tab.atPrompt ? '○ Ready' : '● Running');
+      }
+      assert.match(lines.at(-1).slice(0, size.rail), /of 8/);
+      assert.equal(tabShelf(size, tabs, activeTab, 0).visible[0].tab, tabs[0]);
+    } finally {
+      screen.dispose();
+    }
   }
 });
 
@@ -151,9 +189,9 @@ test('scrolling inside the workbench leaves the host screen and its history inta
     const workbench = contents(host.buffer.active);
     assert.equal(host.buffer.active.baseY, 0);
     assert.equal(workbench.length, size.height);
-    assert.match(workbench[0], /CmdOmen/);
-    assert.match(workbench[2], /Terminal \/ 3 lines back.*Session/);
-    assert.match(workbench[size.terminalY], /command result 31/);
+    assert.match(workbench[0], /^ Tabs.*│.*CmdOmen/);
+    assert.match(workbench.at(-1), /3 lines back/);
+    assert.match(workbench[size.terminalY].slice(size.terminalX), /^command result 30/);
     assert.ok(workbench.every((line) => !line.includes('outer shell')));
 
     await write(host, leaveScreen);

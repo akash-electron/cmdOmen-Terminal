@@ -15,6 +15,9 @@ Usage:
 In the workspace:
   Mouse drag      Select text and copy it on release
   Ctrl+]          Open or close the command palette
+  Ctrl+] then n   Open a tab in the current directory
+  Ctrl+] then 1–9 Jump to a tab; [ and ] switch to the previous or next tab
+  Ctrl+] then w   Confirm closing the current tab when multiple tabs are open
   Wheel/trackpad  Scroll output inside the terminal pane
   Shift+PgUp/Dn   Scroll back or forward through terminal output
   Right arrow     Accept a suggestion without running it
@@ -25,7 +28,7 @@ In the workspace:
   Ctrl+U          Delete to the start of the line (Cmd+Backspace if forwarded)
   Ctrl+L          Clear the pane and scrollback (Cmd+K if forwarded by the terminal)
   Enter           Review a staged multiline paste; Enter again runs it
-  exit            Leave the workbench and restore your original shell
+  exit            Close the current tab; leaving the last tab restores your shell
 
 Run cmdOmen . in any folder, or pass a path to open that folder.
 Try typing cd followed by a space, git, gh, or ls.

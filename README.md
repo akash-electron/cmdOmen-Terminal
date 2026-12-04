@@ -1,36 +1,33 @@
 # CmdOmen
 
-**A full-screen zsh terminal workbench with inline command suggestions, multiline paste review, drag-to-copy, and live system stats.**
+**A full-screen zsh terminal workbench with left-side tabs, inline command suggestions, multiline paste review, drag-to-copy, and live system stats.**
 
 [Quick start](#quick-start) · [Features](#features) · [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
 
 CmdOmen runs real zsh and terminal programs without a daemon, a cloud account, or changes to your shell profile.
 
 ```text
- ◈  CmdOmen  / Workbench    Local zsh                                                  @dev
-
- ╭─ Terminal ─────────────────────────────────────────────────╮  ╭─ Session ──────────────╮
- │ atlas ❯ gh pr list                                         │  │ ● Ready for input      │
- │                                                            │  │ Directory              │
- │                                                            │  │ ~/Developer/atlas      │
- │                                                            │  │ Git main               │
- │                                                            │  │ ────────────────────── │
- │                                                            │  │ System                 │
- │                                                            │  │ CPU 12%         ─┄┄┄┄┄ │
- │                                                            │  │ RAM 9.2/16 GiB  ───┄┄┄ │
- │                                                            │  │ Disk 84 GiB free       │
- │                                                            │  │ ────────────────────── │
- │                                                            │  │ Suggestion             │
- │                                                            │  │ GitHub                 │
- │                                                            │  │ List pull requests     │
- ╰────────────────────────────────────────────────────────────╯  ╰────────────────────────╯
-  Ctrl+] Commands  Right Insert  Ctrl+R History  Ctrl+L Clear                 exit  Leave
+ Tabs (2)                 │ ◈  CmdOmen  / Workbench    Local zsh                                           @dev
+       [+ New tab]        │atlas ❯ gh pr list
+ › 1 atlas             ×  │
+    ○ Ready               │
+                          │
+   2 api               ×  │
+    ● Running             │
+                          │
+                          │
+                          │
+                          │
+                          │  ● Ready for input  |  ~/Developer/atlas  |  Git main
+                          │  CPU 12%  RAM 9.2/16 GiB  Disk 84 GiB free  |  GitHub  /  List pull requests
+ Ctrl+] n                 │  Ctrl+] Commands  Right Insert  Ctrl+R History  Ctrl+L Clear               Tab 1/2
 ```
 
 ## Features
 
 - **Find commands while you type.** Get project-aware history, Git and GitHub CLI suggestions, and real directory names. Right Arrow inserts a suggestion without running it.
-- **Keep the workbench in place.** Scroll command output inside the pane while the header and sidebar stay visible. See the current Git branch and live CPU, RAM, and disk stats at a glance.
+- **Switch between live shells.** Each tab keeps its own working directory, input, scrollback, and running jobs. The left sidebar shows which tabs are busy.
+- **Use the full terminal pane.** The shell fills the space to the right of the tabs. Scroll output with the wheel or keyboard; CmdOmen draws no scrollbar, and the header and tabs stay visible.
 - **Copy by dragging, review before running.** A selection copies on release. Multiline pastes stay collapsed until you expand them for review.
 - **Choose how you work.** Use `--plain` for the enhanced zsh prompt without the full-screen UI, or `--private` to skip user startup files and saved history.
 
@@ -73,7 +70,19 @@ node bin/cmdomen.js stats            # One-off snapshot, no interactive shell
 node bin/cmdomen.js stats --json     # Snapshot for scripts
 ```
 
-Open the command palette with **Ctrl+]**. Use **Up/Down** to select and **Enter** to choose, or **Esc** to return to the shell pane. Type `exit` or confirm **Exit CmdOmen** in the palette to return to your original shell. At an empty prompt, **Ctrl+D** reminds you how to exit instead of closing the workspace. CmdOmen does not block macOS shortcuts, window controls, or switching apps.
+Open the command palette with **Ctrl+]**. Use **Up/Down** to select and **Enter** to choose, or **Esc** to return to the shell pane. Confirm **Exit CmdOmen** in the palette to close all tabs and return to your original shell. At an empty prompt, **Ctrl+D** shows an exit hint. CmdOmen does not block macOS shortcuts, window controls, or switching apps.
+
+## Tabs
+
+Click **+ New tab** to open a zsh shell in the active tab's current folder. Each tab shows its folder and shell status. Click the tab to switch, or click its **×** and choose **Close tab** to end that shell. You can close a background tab without switching to it. Closing the last tab returns to your original shell. If the list doesn't fit, scroll over the left sidebar. The sidebar narrows as the window shrinks and hides below 32 columns or 6 rows; keyboard shortcuts still work whenever the command palette is available.
+
+| Shortcut | Action |
+| --- | --- |
+| **Ctrl+]**, then **n** | Open a tab |
+| **Ctrl+]**, then **1–9** | Jump to a numbered tab |
+| **Ctrl+]**, then **[** or **]** | Switch to the previous or next tab, wrapping at either end |
+| **Ctrl+]**, then **w** | Confirm closing the current tab when multiple tabs are open |
+| `exit` | Close the current tab; closing the last tab returns to your original shell |
 
 ## Copy, paste, and errors
 
@@ -108,7 +117,7 @@ The modifier shortcuts work only if the terminal sends a distinct key sequence. 
 - **History:** CmdOmen reads up to 2,000 recent entries already loaded by zsh. Commands entered in the current Git project during this session rank ahead of general history and the bundled examples. For `cd `, CmdOmen suggests folders instead of historical commands. CmdOmen does not write another history file; outside private mode, zsh follows your usual history settings. In `--plain` mode, an existing `zsh-autosuggestions` plugin remains in charge.
 - **Appearance:** Basalt, slate, and seafoam color the entire workbench. Apple Terminal uses a 256-color fallback. Explicit colors from terminal programs are preserved. Set `NO_COLOR=1` to turn off CmdOmen's colors, or `CMDOMEN_NATIVE_PROMPT=1` to keep your zsh prompt inside the workbench.
 - **Private mode:** Skips user zsh startup files and starts with empty history. Commands are available in memory during the session, not saved by CmdOmen or loaded from existing history. This does not prevent commands you run from writing their own logs or files, or the terminal emulator from retaining scrollback.
-- **Stats:** The sidebar shows live CPU, estimated used/total RAM, and free disk space for `/` beside your current directory and Git branch. On narrow windows, the stats move into the footer. RAM usage is total minus OS-reported free memory and may differ from Activity Monitor. CPU and RAM refresh every two seconds, disk at most every 30 seconds. Sampling pauses when stats are hidden. In `--plain` mode, stats use the right prompt and pause while commands run; toggle them with `omen-stats off` or `omen-stats on`.
+- **Stats:** The footer under the terminal shows live CPU, estimated used/total RAM, and free disk space for `/`, along with your current directory and Git branch when space allows. RAM usage is total minus OS-reported free memory and may differ from Activity Monitor. CPU and RAM refresh every two seconds, disk at most every 30 seconds. Sampling pauses when stats are hidden. In `--plain` mode, stats use the right prompt and pause while commands run; toggle them with `omen-stats off` or `omen-stats on`.
 - **Terminal support:** CmdOmen runs interactive terminal programs in its own terminal pane. It uses the mouse wheel for shell scrollback and does not pass mouse events through to nested programs or application clipboard sequences to the host. Use `--plain` if you need those modes.
 
 ## Package and test

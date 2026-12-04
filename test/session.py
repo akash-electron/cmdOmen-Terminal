@@ -22,7 +22,9 @@ PROMPT = rb"\x1b\[\?2004h"
 RIGHT = b"\x1b[C"
 NEXT = b"\x1b/"
 GHOST = rb"\x1b\[0;38;5;[0-9]+;48;5;[0-9]+m"
-CLEAR_ROW = rb"\x1b\[2K(?:\x1b\[[0-9;]+m| |\xe2\x94\x82)*"
+STYLE = rb"\x1b\[[0-9;]+m"
+SIDEBAR = rb"(?:(?:[^\x1b\r\n]|" + STYLE + rb"){0,96}?\xe2\x94\x82)?"
+CLEAR_ROW = rb"\x1b\[2K" + SIDEBAR + rb"(?: |" + STYLE + rb")*"
 
 
 class Terminal:
@@ -95,8 +97,9 @@ class Terminal:
         while patterns:
             matches = [re.search(pattern, self.pending) for pattern in patterns]
             if all(matches):
-                self.pending = self.pending[max(match.end() for match in matches):]
-                return
+                end = max(match.end() for match in matches)
+                matched, self.pending = self.pending[:end], self.pending[end:]
+                return matched
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not self.read(remaining):
                 missing = [pattern for pattern, match in zip(patterns, matches) if not match]
@@ -254,7 +257,7 @@ def workspace_session(home, cwd):
         shell.resize(20, 96)
         shell.expect(rb"CmdOmen")
         shell.send(b"stty size\r")
-        shell.expect(CLEAR_ROW + rb"15 62")
+        shell.expect(CLEAR_ROW + rb"16 71")
 
         shell.send(b'/bin/sh -c \'printf "\\033[?1049hAPP-PANE"; read answer; printf "\\033[?1049l"\'\r')
         child_frame = shell.expect(CLEAR_ROW + rb"APP-PANE")
@@ -263,13 +266,13 @@ def workspace_session(home, cwd):
         shell.expect(rb"Ready for input")
 
         shell.send(b"\x04")  # Empty-prompt Ctrl+D must not return to the host shell.
-        retained = shell.expect(rb"Type exit or choose Exit CmdOmen")
+        retained = shell.expect(rb"Type exit to close this tab, or choose Exit CmdOmen")
         assert b"\x1b[?1049l" not in retained
 
         shell.resize(12, 76)
         shell.expect(rb"CmdOmen")
         shell.send(b"stty size\r")
-        shell.expect(CLEAR_ROW + rb"5 70")
+        shell.expect(CLEAR_ROW + rb"8 56")
 
         shell.resize(20, 96)
         shell.expect(rb"CmdOmen")
@@ -277,7 +280,7 @@ def workspace_session(home, cwd):
         shell.send(b"seq 10001 14000\r")
         shell.expect(CLEAR_ROW + rb"14000")
         shell.send(b"\x1b[5;2~")
-        shell.expect(rb"14 lines back")
+        shell.expect(rb"15 lines back")
         shell.send(b"\x1b[6;2~")
         shell.expect(rb"Ctrl\+\]\x1b\[[0-9;]+m Commands")
 
@@ -308,6 +311,95 @@ def palette_exit(home, cwd):
     print("ok: confirmed palette exit restores the host terminal")
 
 
+def workspace_tabs(home, cwd):
+    first_status = rb"\x1b\[4;1H\x1b\[0m\x1b\[2K +"
+    first_narrow = "› 1 release n… ×".encode()
+    with Terminal(home, cwd, "--private", "--no-stats", extra_env={"NO_COLOR": "1"}) as shell:
+        shell.expect_frame_updates(rb"Tabs \(1\)", rb"\[\+ New tab\]", rb"Ready for input")
+        shell.send(b"cd 'release notes;2026'\r")
+        shell.expect("1 release notes;20… ×".encode())
+        shell.send(b"echo draft-one")
+        shell.expect(rb"echo draft-one")
+
+        # Click New tab in the rail; the launch path is preserved independently of the label.
+        shell.send(b"\x1b[<0;10;2M\x1b[<0;10;2m")
+        shell.expect_frame_updates(rb"Tabs \(2\)", "› 2 release notes;20… ×".encode())
+        shell.send(b"pwd\r")
+        shell.expect(CLEAR_ROW + re.escape(str(cwd / "release notes;2026").encode()))
+        shell.send(b"cd ..\r")
+        shell.expect("› 2 first".encode())
+        shell.send(b"\x1d1\r")
+        shell.expect(CLEAR_ROW + rb"draft-one")
+
+        shell.send(b"echo job-started; while [[ ! -e $HOME/release-job ]]; do sleep 0.02; done; echo job-finished\r")
+        shell.expect_frame_updates(CLEAR_ROW + rb"job-started", first_status + "● Running".encode())
+        # The status row is also part of the tab's click target.
+        shell.send(b"\x1b[<0;10;7M\x1b[<0;10;7m")
+        shell.expect("› 2 first".encode())
+        # Closing a background tab asks about that tab. Cancel by clicking Keep working.
+        shell.send(b"\x1b[<0;24;3M\x1b[<0;24;3m")
+        shell.expect_frame_updates(rb"Close tab #1\? release notes;2026", rb"Keep working", rb"   Close tab ")
+        shell.send(b"\x1b[<0;90;14M\x1b[<0;90;14m")
+        shell.expect(rb"Tab 2/2")
+        shell.send(b": > \"$HOME/release-job\"; echo tab-two\r")
+        frame = shell.expect_frame_updates(CLEAR_ROW + rb"tab-two", first_status + "○ Ready".encode())
+        assert b"job-finished" not in frame
+        shell.send(b"\x1d[")
+        shell.expect_frame_updates(CLEAR_ROW + rb"job-finished", "› 1 release notes;20… ×".encode())
+
+        shell.send(b"seq 60101 60150\r")
+        shell.expect(CLEAR_ROW + rb"60150")
+        shell.send(b"\x1b[<64;40;6M")
+        shell.expect(rb"3 lines back")
+        shell.send(b"\x1d]")
+        shell.expect(rb"Tab 2/2")
+        shell.send(b"\x1d1")
+        shell.expect(rb"3 lines back")
+
+        shell.resize(12, 76)
+        shell.expect_frame_updates(rb"\+ New tab", first_narrow)
+        shell.send(b"\x1d2")
+        shell.expect("› 2 first".encode())
+        shell.send(b"stty size\r")
+        shell.expect(CLEAR_ROW + rb"8 56")
+        shell.send(b"\x1dw")
+        shell.expect(rb"Close tab #2\? first")
+        shell.send(b"\r")
+        shell.expect(rb"Tab 2/2")
+        shell.send(b"exit 3\r")
+        shell.expect(first_narrow)
+        shell.send(b"\x1dnecho third-tab\r")
+        shell.expect(CLEAR_ROW + rb"third-tab")
+        shell.send(b"\x1dw\x1b[B\r")
+        shell.expect(first_narrow)
+
+        # The smallest sidebar fits one tab. The wheel reveals the other without changing the active shell.
+        shell.resize(6, 32)
+        shell.expect("›1 relea… ×".encode())
+        shell.send(b"\x1dn")
+        shell.expect_frame_updates("›2 relea… ×".encode(), "2–2 of 2".encode())
+        shell.send(b"V=kept\r")
+        shell.expect(rb"V=kept")
+        shell.send(b"\x1b[<64;1;1M")
+        shell.expect_frame_updates("  1 relea… ×".encode(), "1–1 of 2".encode())
+        shell.send(b"\x1b[<65;1;1M")
+        shell.expect_frame_updates("›2 relea… ×".encode(), "2–2 of 2".encode())
+        shell.send(b"\x1b[<64;1;1M")
+        shell.expect("1–1 of 2".encode())
+        shell.send(b"\x1b[<0;12;3M\x1b[<0;12;3m")
+        shell.expect_frame_updates(rb"Close tab #1\?", rb"Keep working", rb"   Close tab ")
+        shell.send(b"\x1b[<0;20;4M\x1b[<0;20;4m")
+        shell.expect_frame_updates(rb"Tabs \(1\)", "›1 relea… ×".encode())
+        shell.send(b"echo $V\r")
+        shell.expect(CLEAR_ROW + rb"kept")
+        shell.send(b"\x1b[<0;12;3M\x1b[<0;12;3m")
+        shell.expect_frame_updates(rb"Close tab #1\?", rb"Keep working", rb"   Close tab ")
+        shell.send(b"\x1b[<0;20;4M\x1b[<0;20;4m")
+        shell.expect(rb"\x1b\[\?1049l")
+        assert shell.wait_for_exit() == 0
+    print("ok: left-side tabs, live jobs, drafts, scrollback and mouse close and cancel")
+
+
 def workspace_scroll(home, cwd):
     with Terminal(home, cwd, ".", "--private", "--no-stats", apple_terminal=True) as shell:
         startup = shell.expect(rb"\x1b\[\?1002h")
@@ -317,14 +409,14 @@ def workspace_scroll(home, cwd):
         shell.expect(CLEAR_ROW + rb"20150")
 
         # A wheel gesture over the sidebar is ignored; only the second report moves the output.
-        shell.send(b"\x1b[<64;150;6M\x1b[<64;10;6M")
+        shell.send(b"\x1b[<64;10;6M\x1b[<64;40;6M")
         moved = shell.expect(rb"3 lines back")
         assert b"\x1b[?1049l" not in moved and b"CmdOmen" not in moved
-        shell.expect(rb"\x1b\[4;1H\x1b\[0m" + CLEAR_ROW + rb"20122")
+        assert re.search(rb"\x1b\[2;1H\x1b\[0m" + CLEAR_ROW + rb"20121", moved)
 
         shell.send(b"\x1b[M" + bytes((65 + 32, 130 + 32, 6 + 32)))  # Legacy wheel down.
-        shell.expect(rb"\x1b\[4;1H\x1b\[0m" + CLEAR_ROW + rb"20125")
-        shell.send(b"echo still-\x1b[<0;10;6M\x1b[<0;10;6mtyping\r")
+        shell.expect(rb"\x1b\[2;1H\x1b\[0m" + CLEAR_ROW + rb"20124")
+        shell.send(b"echo still-\x1b[<0;40;6M\x1b[<0;40;6mtyping\r")
         shell.expect(CLEAR_ROW + rb"still-typing")
         shell.send(b"exit\r")
         shutdown = shell.expect(rb"\x1b\[\?1049l")
@@ -350,11 +442,11 @@ def editing_session(home, cwd):
     with Terminal(home, cwd, folder, "--private", "--no-stats", apple_terminal=True, extra_env=env) as shell:
         shell.expect(rb"Ready for input")
         shell.send(b"echo select-this\r")
-        shell.expect(rb"\x1b\[5;1H\x1b\[0m" + CLEAR_ROW + rb"select-this")
-        shell.send(b"\x1b[<0;4;5M\x1b[<32;14;5M")
+        shell.expect(rb"\x1b\[3;1H\x1b\[0m" + CLEAR_ROW + rb"select-this")
+        shell.send(b"\x1b[<0;28;3M\x1b[<32;38;3M")
         shell.expect(rb"\x1b\[0;38;5;189;48;5;54mselect-this")
         assert not clipboard.exists()
-        shell.send(b"\x1b[<0;14;5m")
+        shell.send(b"\x1b[<0;38;3m")
         shell.expect(rb"Copied to clipboard")
         assert clipboard.read_text() == "select-this"
 
@@ -397,9 +489,9 @@ def clear_workspace(home, cwd):
             shell.send(b"echo retained" + key)
             shell.expect(rb"\x1b\[2J\x1b\[1;1H")
             shell.expect(rb"CmdOmen")
-            shell.expect(rb"\x1b\[4;1H\x1b\[0m" + CLEAR_ROW + rb".*echo retained")
-            shell.send(b"\x1b[<64;10;5M\r")
-            result = shell.expect(rb"\x1b\[5;1H\x1b\[0m" + CLEAR_ROW + rb"retained")
+            shell.expect(rb"\x1b\[2;1H\x1b\[0m" + CLEAR_ROW + rb".*echo retained")
+            shell.send(b"\x1b[<64;40;5M\r")
+            result = shell.expect(rb"\x1b\[3;1H\x1b\[0m" + CLEAR_ROW + rb"retained")
             assert b"lines back" not in result and b"30150" not in result
         shell.send(b"fc -ln -2\r")
         shell.expect(CLEAR_ROW + rb"\s*seq 30101 30150")
@@ -431,7 +523,7 @@ def delete_shortcuts(home, cwd):
 
 
 with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
-    root = Path(folder)
+    root = Path(folder).resolve()
     home, first, second, dotdir = (root / name for name in ("home", "first", "second", "dot dir"))
     for directory in home, first, second, dotdir:
         directory.mkdir()
@@ -459,6 +551,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     private_session(home, first, history)
     regular_session(home, first, dotdir)
     workspace_session(home, first)
+    workspace_tabs(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:

@@ -17,6 +17,7 @@ typeset -gA _cmdomen_project_recent=()
 
 _cmdomen_cwd_changed() {
   emulate -L zsh
+  if (( _cmdomen_tui )); then _cmdomen_report_cwd; fi
   _cmdomen_project='' _cmdomen_head=''
   _cmdomen_here=()
   (( $+commands[git] )) || return 0
@@ -196,7 +197,7 @@ _cmdomen_review_or_accept() {
 
 _cmdomen_keep_session() {
   if [[ $CONTEXT == start && -z $BUFFER ]]; then
-    zle -M 'Type exit or choose Exit CmdOmen in the command palette.'
+    zle -M 'Type exit to close this tab, or choose Exit CmdOmen in the command palette.'
   else
     zle .delete-char-or-list
   fi
@@ -207,13 +208,20 @@ _cmdomen_clear_output() {
   zle .clear-screen
 }
 
-_cmdomen_workbench_context() {
+_cmdomen_report_cwd() {
   if [[ $PWD != "$_cmdomen_reported_directory" ]]; then
     local display_directory=${(%):-%~}
     display_directory=${display_directory//[[:cntrl:]]/?}
     builtin printf '\e]6977;cwd=%s\e\\' "${display_directory[-120,-1]}"
+    local tab_directory=$PWD
+    if [[ $tab_directory == *[[:cntrl:]]* ]]; then tab_directory=''; fi
+    builtin printf '\e]6977;path=%s\e\\' "$tab_directory"
     _cmdomen_reported_directory=$PWD
   fi
+}
+
+_cmdomen_workbench_context() {
+  _cmdomen_report_cwd
   [[ ${CMDOMEN_NATIVE_PROMPT-} == 1 ]] && return 0
   if (( ${+NO_COLOR} )); then
     PROMPT='%1~ %(?..[exit %?] )%(!.#.❯) '
