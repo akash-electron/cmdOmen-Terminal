@@ -25,6 +25,7 @@ GHOST = rb"\x1b\[0;38;5;[0-9]+;48;5;[0-9]+m"
 STYLE = rb"\x1b\[[0-9;]+m"
 SIDEBAR = rb"(?:(?:[^\x1b\r\n]|" + STYLE + rb"){0,96}?\xe2\x94\x82)?"
 CLEAR_ROW = rb"\x1b\[2K" + SIDEBAR + rb"(?: |" + STYLE + rb")*"
+RIGHT_SIDEBAR = rb"\xe2\x94\x82(?:" + STYLE + rb")*  "
 
 
 class Terminal:
@@ -202,7 +203,10 @@ def workspace_session(home, cwd):
         shell.expect(rb"CmdOmen")
         username = re.sub(r"[^a-zA-Z0-9_.-]", "_", pwd.getpwuid(os.geteuid()).pw_name)[:24]
         shell.expect(re.escape(f"@{username}".encode()))
-        shell.expect_frame_updates(rb"Git work", rb"Disk [0-9.]+ [GM]iB free", rb"Ready for input")
+        shell.expect_frame_updates(RIGHT_SIDEBAR + rb"Git & Stats", RIGHT_SIDEBAR + rb"Git work",
+                                   RIGHT_SIDEBAR + rb"Disk [0-9.]+ [GM]iB free", rb"Ready for input")
+        shell.send(b"stty size\r")
+        shell.expect(CLEAR_ROW + rb"28 122")
 
         shell.send(b"echo workspace-done\r")
         shell.expect(CLEAR_ROW + rb"workspace-done")
@@ -251,11 +255,11 @@ def workspace_session(home, cwd):
         shell.send(b"\x1d")
         shell.expect_frame_updates(rb"Command palette", rb"Hide live stats")
         shell.send(b"\x1b[B\r")
-        shell.expect(rb"Live stats hidden")
+        shell.expect(RIGHT_SIDEBAR + rb"Live stats hidden")
 
         # A resize changes the visible workspace and the inner terminal size.
         shell.resize(20, 96)
-        shell.expect(rb"CmdOmen")
+        shell.expect_frame_updates(rb"CmdOmen", rb"Ready for input +\|.*Git work")
         shell.send(b"stty size\r")
         shell.expect(CLEAR_ROW + rb"16 71")
 
@@ -408,8 +412,8 @@ def workspace_scroll(home, cwd):
         shell.send(b"seq 20101 20150\r")
         shell.expect(CLEAR_ROW + rb"20150")
 
-        # A wheel gesture over the sidebar is ignored; only the second report moves the output.
-        shell.send(b"\x1b[<64;10;6M\x1b[<64;40;6M")
+        # Neither sidebar scrolls shell output. Only the wheel report over the center moves it.
+        shell.send(b"\x1b[<64;10;6M\x1b[<64;170;6M\x1b[<64;40;6M")
         moved = shell.expect(rb"3 lines back")
         assert b"\x1b[?1049l" not in moved and b"CmdOmen" not in moved
         assert re.search(rb"\x1b\[2;1H\x1b\[0m" + CLEAR_ROW + rb"20121", moved)

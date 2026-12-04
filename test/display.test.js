@@ -5,11 +5,11 @@ import { createTheme, enterScreen, leaveScreen, paint, terminalLine } from '../l
 import { layout, readDirectory, readHint, tabShelf, workspaceLines } from '../lib/workbench.js';
 
 test('the workbench fits the host and preserves a real terminal at small sizes', () => {
-  for (const [cols, rows] of [[2, 1], [6, 4], [31, 8], [32, 5], [32, 6], [42, 10], [76, 12], [112, 23], [180, 32]]) {
+  for (const [cols, rows] of [[2, 1], [6, 4], [31, 8], [32, 5], [32, 6], [42, 10], [76, 12], [99, 9], [100, 8], [100, 9], [180, 32]]) {
     const size = layout(cols, rows);
     assert.ok(size.terminalRows >= 1 && size.terminalCols >= 2);
     assert.equal(size.terminalX, size.rail ? size.rail + 1 : 0);
-    assert.equal(size.terminalX + size.terminalCols, cols);
+    assert.equal(size.terminalX + size.terminalCols + (size.details ? size.details + 1 : 0), cols);
     assert.equal(size.terminalY + size.terminalRows + size.footer, rows);
     const shell = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
     try {
@@ -54,7 +54,7 @@ test('the workbench colors unstyled diagnostics without replacing program colors
 });
 
 test('the theme paints text, explicit child colors, and the entire blank terminal surface', async () => {
-  const size = layout(96, 20);
+  const size = layout(120, 20);
   const shell = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
   const host = new xterm.Terminal({ allowProposedApi: true, cols: size.cols, rows: size.height });
   try {
@@ -65,16 +65,19 @@ test('the theme paints text, explicit child colors, and the entire blank termina
     const buffer = host.buffer.active;
     const first = buffer.getLine(size.terminalY);
     const { terminalX: x } = size;
+    const edge = x + size.terminalCols;
     assert.equal(first.getCell(x).getFgColor(), 0xe7f0ed);
     assert.equal(first.getCell(x + 1).getFgColor(), 1);
     assert.equal(first.getCell(x + 1).getBgColor(), 0x11171a);
     assert.equal(first.getCell(x + 3).getChars(), ' ');
     assert.equal(first.getCell(x).getChars(), 'x');
     assert.equal(first.getCell(x - 1).getChars(), '│');
-    assert.equal(buffer.getLine(size.terminalY + 1).getCell(size.cols - 1).getBgColor(), 0x11171a);
+    assert.equal(buffer.getLine(size.terminalY + 1).getCell(edge - 1).getBgColor(), 0x11171a);
     const last = buffer.getLine(size.terminalY + size.terminalRows - 1);
-    assert.equal(last.getCell(size.cols - 1).getChars(), 'Z');
+    assert.equal(last.getCell(edge - 1).getChars(), 'Z');
     assert.equal(last.getCell(x - 1).getChars(), '│');
+    assert.equal(last.getCell(edge).getChars(), '│');
+    assert.equal(last.getCell(size.cols - 1).getBgColor(), 0x1b272b);
     assert.match(buffer.getLine(0).translateToString(), /^ Tabs.*│.*CmdOmen.*@tester/);
   } finally {
     shell.dispose();
@@ -96,23 +99,33 @@ test('the command menu indicates focus even without colors', () => {
   }
 });
 
-test('shell context, telemetry and the active suggestion stay on the terminal side', () => {
-  const size = layout(112, 23);
-  const screen = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
-  try {
-    const lines = workspaceLines({ size, screen, directory: '~/Developer/atlas', branch: 'main', atPrompt: true,
-      showStats: true, stats: { cpuPercent: 50, memory: { usedBytesEstimate: 2 ** 30, totalBytes: 2 ** 32 }, disk: null },
-      hint: readHint('hint=folder|2|3|Open directory') });
-    assert.match(lines[0], /^ Tabs \(1\).*│.*CmdOmen/);
-    assert.ok(lines.every((line) => line[size.terminalX - 1] === '│'));
-    const footer = lines.slice(-size.footer);
-    assert.ok(footer.every((line) => line.slice(0, size.rail).trim() === ''));
-    assert.match(footer[0].slice(size.terminalX), /Ready for input.*~\/Developer\/atlas.*Git main/);
-    assert.match(footer[1].slice(size.terminalX), /CPU 50%.*RAM 1\/4 GiB.*Disk --.*Folder 2\/3.*Open directory/);
-    assert.match(footer[2].slice(size.terminalX), /Right Insert.*Alt\+\/ Next/);
-    assert.equal(readDirectory('cwd=/tmp/a\x1bb'), '/tmp/a?b');
-  } finally {
-    screen.dispose();
+test('Git and live stats use the right sidebar when it fits and the footer otherwise', () => {
+  for (const [size, wide] of [[layout(120, 23), true], [layout(96, 23), false]]) {
+    const screen = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
+    try {
+      const lines = workspaceLines({ size, screen, directory: '~/Developer/atlas', branch: 'main', atPrompt: true,
+        showStats: true, stats: { cpuPercent: 50, memory: { usedBytesEstimate: 2 ** 30, totalBytes: 2 ** 32 }, disk: null },
+        hint: readHint('hint=folder|2|3|Open directory') });
+      const end = size.terminalX + size.terminalCols;
+      const middle = lines.map((line) => line.slice(size.terminalX, end));
+      assert.match(lines[0], /^ Tabs \(1\).*│.*CmdOmen/);
+      assert.ok(lines.every((line) => line[size.terminalX - 1] === '│'));
+      assert.match(middle.at(-3), /Ready for input.*~\/Developer\/atlas/);
+      assert.match(middle.at(-2), /Folder 2\/3.*Open directory/);
+      assert.match(middle.at(-1), /Right Insert.*Alt\+\/ Next/);
+      if (wide) {
+        assert.ok(lines.every((line) => line[end] === '│'));
+        assert.doesNotMatch(middle.join('\n'), /Git main|CPU 50%/);
+        const right = lines.map((line) => line.slice(end + 1).trim());
+        assert.deepEqual(right.filter(Boolean), ['Git & Stats', 'Git main', 'CPU 50%', 'RAM 1/4 GiB', 'Disk --']);
+      } else {
+        assert.equal(end, size.cols);
+        assert.match(middle.at(-3), /Git main/);
+        assert.match(middle.at(-2), /CPU 50%.*RAM 1\/4 GiB.*Disk --/);
+      }
+    } finally {
+      screen.dispose();
+    }
   }
 });
 
@@ -150,6 +163,7 @@ test('wide and narrow sidebars render each tab in two rows with bounded click ta
 });
 
 test('hint metadata accepts bounded plain text and rejects terminal controls', () => {
+  assert.equal(readDirectory('cwd=/tmp/a\x1bb'), '/tmp/a?b');
   assert.deepEqual(readHint('hint=folder|1|3|Open directory'), {
     source: 'Folder', index: 1, total: 3, detail: 'Open directory',
   });

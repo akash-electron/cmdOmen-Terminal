@@ -7,27 +7,25 @@
 CmdOmen runs real zsh and terminal programs without a daemon, a cloud account, or changes to your shell profile.
 
 ```text
- Tabs (2)                 │ ◈  CmdOmen  / Workbench    Local zsh                                           @dev
-       [+ New tab]        │atlas ❯ gh pr list
- › 1 atlas             ×  │
-    ○ Ready               │
-                          │
-   2 api               ×  │
-    ● Running             │
-                          │
-                          │
-                          │
-                          │
-                          │  ● Ready for input  |  ~/Developer/atlas  |  Git main
-                          │  CPU 12%  RAM 9.2/16 GiB  Disk 84 GiB free  |  GitHub  /  List pull requests
- Ctrl+] n                 │  Ctrl+] Commands  Right Insert  Ctrl+R History  Ctrl+L Clear               Tab 1/2
+ Tabs (2)                 │ ◈  CmdOmen  / Workbench    Local zsh              @dev │  Git & Stats
+       [+ New tab]        │atlas ❯ gh pr list                                      │
+ › 1 atlas             ×  │                                                        │  Git main
+    ○ Ready               │                                                        │
+                          │                                                        │  CPU 12%
+   2 api               ×  │                                                        │  RAM 9.2/16 GiB
+    ● Running             │                                                        │  Disk 84 GiB free
+                          │                                                        │
+                          │                                                        │
+                          │  ● Ready for input  |  ~/Developer/atlas               │
+                          │  GitHub  /  List pull requests                         │
+ Ctrl+] n                 │  Ctrl+] Commands  Right Insert                Tab 1/2  │
 ```
 
 ## Features
 
 - **Find commands while you type.** Get project-aware history, Git and GitHub CLI suggestions, and real directory names. Right Arrow inserts a suggestion without running it.
 - **Switch between live shells.** Each tab keeps its own working directory, input, scrollback, and running jobs. The left sidebar shows which tabs are busy.
-- **Use the full terminal pane.** The shell fills the space to the right of the tabs. Scroll output with the wheel or keyboard; CmdOmen draws no scrollbar, and the header and tabs stay visible.
+- **Keep context in view.** Tabs are on the left, the shell and suggestions are in the center, and Git and stats have their own sidebar on the right. Scroll output with the wheel or keyboard; CmdOmen draws no scrollbar.
 - **Copy by dragging, review before running.** A selection copies on release. Multiline pastes stay collapsed until you expand them for review.
 - **Choose how you work.** Use `--plain` for the enhanced zsh prompt without the full-screen UI, or `--private` to skip user startup files and saved history.
 
@@ -117,7 +115,7 @@ The modifier shortcuts work only if the terminal sends a distinct key sequence. 
 - **History:** CmdOmen reads up to 2,000 recent entries already loaded by zsh. Commands entered in the current Git project during this session rank ahead of general history and the bundled examples. For `cd `, CmdOmen suggests folders instead of historical commands. CmdOmen does not write another history file; outside private mode, zsh follows your usual history settings. In `--plain` mode, an existing `zsh-autosuggestions` plugin remains in charge.
 - **Appearance:** Basalt, slate, and seafoam color the entire workbench. Apple Terminal uses a 256-color fallback. Explicit colors from terminal programs are preserved. Set `NO_COLOR=1` to turn off CmdOmen's colors, or `CMDOMEN_NATIVE_PROMPT=1` to keep your zsh prompt inside the workbench.
 - **Private mode:** Skips user zsh startup files and starts with empty history. Commands are available in memory during the session, not saved by CmdOmen or loaded from existing history. This does not prevent commands you run from writing their own logs or files, or the terminal emulator from retaining scrollback.
-- **Stats:** The footer under the terminal shows live CPU, estimated used/total RAM, and free disk space for `/`, along with your current directory and Git branch when space allows. RAM usage is total minus OS-reported free memory and may differ from Activity Monitor. CPU and RAM refresh every two seconds, disk at most every 30 seconds. Sampling pauses when stats are hidden. In `--plain` mode, stats use the right prompt and pause while commands run; toggle them with `omen-stats off` or `omen-stats on`.
+- **Git and stats:** The right sidebar appears at 100 columns and 9 rows or more. It shows the active tab's Git branch, live CPU, estimated used/total RAM, and free space on `/`. In smaller windows, Git and stats move to the center footer as space allows. RAM usage is total minus OS-reported free memory and may differ from Activity Monitor. CPU and RAM refresh every two seconds, disk at most every 30 seconds. Sampling pauses when stats are hidden. In `--plain` mode, stats use the right prompt and pause while commands run; toggle them with `omen-stats off` or `omen-stats on`.
 - **Terminal support:** CmdOmen runs interactive terminal programs in its own terminal pane. It uses the mouse wheel for shell scrollback and does not pass mouse events through to nested programs or application clipboard sequences to the host. Use `--plain` if you need those modes.
 
 ## Package and test
