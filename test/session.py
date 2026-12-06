@@ -9,6 +9,7 @@ import pwd
 import re
 import select
 import signal
+import shutil
 import struct
 import json
 import subprocess
@@ -385,9 +386,9 @@ def background_resize(home, cwd):
             shell.read(deadline - time.monotonic())
         shell.send(b': > "$HOME/measure-cols"\r')
         deadline = time.monotonic() + 3
-        while not measured.exists() and time.monotonic() < deadline:
+        while (not measured.exists() or not measured.read_text().strip()) and time.monotonic() < deadline:
             shell.read(0.05)
-        assert measured.read_text().strip() == "71"
+        assert measured.read_text().strip() == "71", measured.read_text()
         shell.send(b"\x1dq\x1b[B\r")
         shell.expect(rb"\x1b\[\?1049l")
         assert shell.wait_for_exit() == 0
@@ -503,6 +504,8 @@ def ai_tasks_workspace(home, cwd):
         shell.expect(rb"Ready for input")
         shell.send(b"sleep 2.1; false\r")
         shell.expect("✗ exit 1 · 2.".encode(), timeout=5)
+        shell.send(b":\r")
+        shell.expect(rb"Try cd, git, or gh")
         shell.exit()
     print("ok: AI commands require review, cancellation/error recovery, command explanations, panels and to-dos")
 
@@ -652,6 +655,22 @@ def editing_session(home, cwd):
             shell.read(0.05)
         assert clipboard.read_text() == "osc-copy"
 
+        program = home / "shift-mouse.py"
+        program.write_text(
+            "import os,tty,termios\nold=termios.tcgetattr(0)\ntty.setraw(0)\n"
+            "print('\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h\\x1b[Hshift-copy-text\\r\\nshift-ready',flush=True)\n"
+            "data=os.read(0,1)\ntermios.tcsetattr(0,termios.TCSANOW,old)\n"
+            "print('\\x1b[?1000l\\x1b[?1006l\\x1b[?1049l\\r\\nshift-received='+data.hex(),flush=True)\n")
+        shell.send(b'python3 "$HOME/shift-mouse.py"\r')
+        shell.expect(CLEAR_ROW + rb"shift-ready")
+        shell.send(b"\x1b[<4;28;2M\x1b[<36;42;2M\x1b[<4;42;2m")
+        deadline = time.monotonic() + 3
+        while clipboard.read_text() != "shift-copy-text" and time.monotonic() < deadline:
+            shell.read(0.05)
+        assert clipboard.read_text() == "shift-copy-text"
+        shell.send(b"q")
+        shell.expect(CLEAR_ROW + rb"shift-received=71")
+
         shell.send(b"pwd\r")
         shell.expect(CLEAR_ROW + re.escape(str(cwd / folder).encode()))
 
@@ -680,6 +699,23 @@ def editing_session(home, cwd):
                                    rb"38;5;210;48;5;234m\[exit 127\]")
         shell.exit()
     print("ok: directory launch, drag-to-copy, safe multiline review and red errors")
+
+
+def vim_mouse(home, cwd):
+    if not shutil.which("vim"):
+        print("skip: vim is not installed; raw PTY mouse coverage remains active")
+        return
+    (home / "vim-fixture").write_text("".join(f"vim fixture {i}\n" for i in range(1, 30)))
+    with Terminal(home, cwd, "--private", "--no-stats") as shell:
+        shell.expect(rb"Ready for input")
+        shell.send(b'vim -Nu NONE -n -i NONE -c "set mouse=a ttymouse=sgr" "$HOME/vim-fixture"\r')
+        shell.expect(CLEAR_ROW + rb"vim fixture 1")
+        shell.send(b"\x1b[<0;40;5M\x1b[<0;40;5m")
+        shell.send(b':call writefile([string(line("."))], $HOME . "/vim-click-line")\r:qa!\r')
+        shell.expect(rb"Ready for input")
+        assert (home / "vim-click-line").read_text().strip() == "4"
+        shell.exit()
+    print("ok: real vim SGR mouse clicks reach the intended pane-relative line")
 
 
 def clear_workspace(home, cwd):
@@ -760,6 +796,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     background_resize(home, first)
     bootstrap_recovery(home, first)
     ai_tasks_workspace(home, first)
+    vim_mouse(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
