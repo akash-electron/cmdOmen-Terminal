@@ -1,0 +1,118 @@
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { SearchAddon } from '@xterm/addon-search';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { LigaturesAddon } from '@xterm/addon-ligatures';
+import { parseOsc } from '../protocol.js';
+import { terminalTheme } from './themes.js';
+import { attachBlocks } from './blocks.js';
+import { createFind } from './find.js';
+import { el, button, icon, showError, copy } from './dom.js';
+
+export async function createPane(cwd, app) {
+  const result = await window.omen.pty.create({ cwd });
+  const pane = { ...result, prompt: false, running: false, branch: '', command: '', pasteLines: 0, disposables: [], git: null };
+  pane.element = el('section', 'pane'); pane.element.dataset.pane = pane.id; pane.element.setAttribute('aria-label', `Terminal in ${cwd}`);
+  const header = el('header', 'pane-header');
+  pane.title = el('span', 'pane-path', cwd.replace(app.home, '~'));
+  pane.stateLabel = el('span', 'pane-state', 'Starting zsh');
+  header.append(icon('terminal'), pane.title, pane.stateLabel, button('Block actions', () => pane.blocks.show(), { glyph: 'copy', className: 'icon-button' }), button('Split right', () => app.split('horizontal'), { glyph: 'split', className: 'icon-button', title: 'Split right  ⌘D' }));
+  pane.host = el('div', 'terminal-host');
+  pane.terminalHost = el('div', 'terminal'); pane.host.append(pane.terminalHost);
+  const footer = el('footer', 'pane-footer'); pane.hint = el('span', 'hint-pill'); pane.hint.hidden = true;
+  pane.branchLabel = el('span', 'muted'); footer.append(pane.hint, pane.branchLabel);
+  pane.paste = el('div', 'paste-banner'); pane.paste.hidden = true;
+  pane.shimmer = el('div', 'ai-shimmer', 'Asking AI…'); pane.shimmer.hidden = true;
+  pane.element.append(header, pane.host, pane.paste, pane.shimmer, footer);
+  const appearance = app.settings.appearance;
+  const term = new Terminal({ allowProposedApi: true, fontFamily: appearance.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: appearance.fontSize, lineHeight: appearance.lineHeight, cursorStyle: appearance.cursorStyle, cursorBlink: appearance.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme), allowTransparency: true, screenReaderMode: true, macOptionIsMeta: true, minimumContrastRatio: 4.5, overviewRulerWidth: 8 });
+  pane.term = term;
+  pane.fitAddon = new FitAddon(); pane.search = new SearchAddon();
+  term.loadAddon(pane.fitAddon); term.loadAddon(pane.search); term.loadAddon(new Unicode11Addon()); term.unicode.activeVersion = '11';
+  const hover = el('div', 'link-hover'); hover.hidden = true; pane.host.append(hover);
+  let hoverTimer;
+  function linkHover(_event, uri) {
+    clearTimeout(hoverTimer); hover.hidden = false; hover.replaceChildren(button('Open link', () => window.omen.app.openLink({ url: uri }), { glyph: 'link' }), el('span', '', uri.slice(0, 100)));
+  }
+  term.loadAddon(new WebLinksAddon((event, uri) => { if (event.metaKey) window.omen.app.openLink({ url: uri }).catch(showError); }, { hover: linkHover, leave: () => { hoverTimer = setTimeout(() => { hover.hidden = true; }, 300); } }));
+  hover.addEventListener('mouseenter', () => clearTimeout(hoverTimer)); hover.addEventListener('mouseleave', () => { hover.hidden = true; });
+  term.registerLinkProvider({ provideLinks(lineNumber, callback) {
+    const line = term.buffer.active.getLine(lineNumber - 1)?.translateToString(true) ?? '';
+    const links = [];
+    const pattern = /(?:~\/|\/|\.{1,2}\/)?(?:[\w.@-]+\/)*[\w.@-]+\.[a-zA-Z\d]{1,12}(?::\d{1,7})?(?::\d{1,5})?/g;
+    let match;
+    while ((match = pattern.exec(line))) {
+      if (line.slice(Math.max(0, match.index - 8), match.index).includes('://')) continue;
+      const reference = match[0];
+      links.push({ range: { start: { x: match.index + 1, y: lineNumber }, end: { x: match.index + reference.length, y: lineNumber } }, text: reference, activate: (event) => { if (event.metaKey) window.omen.app.openPath({ id: pane.id, reference }).catch(showError); } });
+    }
+    callback(links);
+  } });
+  pane.blocks = attachBlocks(pane, { rerun: async (command) => { await app.insert(command); term.focus(); }, explain: (block) => app.explain(pane, block) });
+  pane.find = createFind(pane);
+  term.parser.registerOscHandler(6977, (payload) => {
+    const event = parseOsc(payload); if (!event) return true;
+    if (event.type === 'path') { pane.cwd = event.value; pane.title.textContent = event.value.replace(app.home, '~'); app.contextChanged(pane); }
+    if (event.type === 'branch') { pane.branch = event.value; pane.branchLabel.textContent = event.value ? `⑂ ${event.value}` : ''; }
+    if (event.type === 'prompt') { pane.prompt = event.value; if (event.value) { pane.running = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = 'Ready'; app.contextChanged(pane); } }
+    if (event.type === 'cmd') { pane.command = event.value; pane.running = true; pane.prompt = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = 'Running'; pane.blocks.start(event.value); app.remember(pane, event.value); }
+    if (event.type === 'exit') { pane.running = false; pane.exitCode = event.code; pane.blocks.finish(event.code, event.duration); pane.stateLabel.textContent = event.code ? `Exit ${event.code}` : 'Ready'; app.finished(pane, event); }
+    if (event.type === 'hint') { pane.hint.hidden = !event.value; if (event.value) pane.hint.textContent = `${event.value.source}  ${event.value.index}/${event.value.total}  ⌥/`; pane.hint.title = event.value?.detail ?? ''; }
+    if (event.type === 'paste') { pane.paste.hidden = !event.value; pane.paste.textContent = `${pane.pasteLines || 'Multiple'} lines staged · Enter to review · Ctrl+G discard`; }
+    if (event.type === 'ai') { pane.shimmer.hidden = false; }
+    if (event.type === 'clear') { pane.blocks.clear(); term.clear(); }
+    app.renderTabs();
+    return true;
+  });
+  pane.disposables.push(term.onData((data) => { window.omen.pty.write({ id: pane.id, data }).catch(showError); }));
+  pane.disposables.push(term.onSelectionChange(() => { if (app.settings.terminal.copyOnSelect && term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(showError); }));
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.metaKey && ['t', 'w', 'd', 'b', 'f', 'k', 'p', 'i', ',', '=', '-', '0', 'ArrowUp', 'ArrowDown'].includes(event.key)) return false;
+    if (event.metaKey && event.key === 'c' && term.hasSelection()) { if (event.type === 'keydown') copy(term.getSelection()).catch(showError); return false; }
+    return true;
+  });
+  pane.terminalHost.addEventListener('paste', (event) => { const data = event.clipboardData?.getData('text/plain') ?? ''; pane.pasteLines = data.replace(/\r\n?/g, '\n').split('\n').length; }, true);
+  pane.element.addEventListener('pointerdown', () => app.focusPane(pane.id));
+  pane.mount = (container) => {
+    container.append(pane.element);
+    if (!term.element) {
+      term.open(pane.terminalHost);
+      if (app.settings.appearance.ligatures) { pane.ligatures = new LigaturesAddon(); term.loadAddon(pane.ligatures); }
+      try {
+        const webgl = new WebglAddon();
+        webgl.onContextLoss(() => { webgl.dispose(); pane.webgl = null; });
+        term.loadAddon(webgl); pane.webgl = webgl;
+      } catch { /* xterm's built-in renderer remains active without WebGL. */ }
+      window.omen.pty.start({ id: pane.id }).catch(showError);
+      pane.observer = new ResizeObserver(() => pane.scheduleFit()); pane.observer.observe(pane.terminalHost);
+    }
+    pane.scheduleFit();
+  };
+  pane.scheduleFit = () => {
+    cancelAnimationFrame(pane.fitFrame);
+    pane.fitFrame = requestAnimationFrame(() => {
+      if (!pane.element.isConnected || !pane.element.getBoundingClientRect().width || !term.element) return;
+      try {
+        pane.fitAddon.fit();
+        pane.host.style.setProperty('--term-width', `${pane.terminalHost.clientWidth - 24}px`);
+        window.omen.pty.resize({ id: pane.id, cols: term.cols, rows: term.rows }).catch(showError);
+      } catch { /* A hidden tab is fit when it becomes visible. */ }
+    });
+  };
+  pane.applySettings = () => {
+    const a = app.settings.appearance;
+    Object.assign(term.options, { fontFamily: a.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: a.fontSize, lineHeight: a.lineHeight, cursorStyle: a.cursorStyle, cursorBlink: a.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme) });
+    pane.terminalHost.style.fontVariantLigatures = a.ligatures ? 'common-ligatures contextual' : 'none';
+    if (term.element && !!pane.ligatures !== !!a.ligatures) {
+      pane.webgl?.dispose(); pane.webgl = null;
+      if (a.ligatures) { pane.ligatures = new LigaturesAddon(); term.loadAddon(pane.ligatures); }
+      else { pane.ligatures?.dispose(); pane.ligatures = null; }
+      try { const addon = new WebglAddon(); addon.onContextLoss(() => { addon.dispose(); pane.webgl = null; }); term.loadAddon(addon); pane.webgl = addon; } catch { /* Keep the built-in renderer. */ }
+    }
+    pane.scheduleFit();
+  };
+  pane.dispose = () => { cancelAnimationFrame(pane.fitFrame); clearTimeout(hoverTimer); pane.observer?.disconnect(); pane.find.dispose(); pane.blocks.dispose(); pane.disposables.forEach((value) => value.dispose()); term.dispose(); pane.element.remove(); };
+  return pane;
+}

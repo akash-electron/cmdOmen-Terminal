@@ -113,6 +113,7 @@
   "dependencies": {
     "@lydell/node-pty": "1.2.0-beta.18",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-ligatures": "^0.10.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/addon-web-links": "^0.12.0",
@@ -124,5 +125,8 @@
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
+  },
+  "overrides": {
+    "tar": "^8.1.4"
   }
 }

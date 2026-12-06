@@ -12,6 +12,7 @@ import { nodeWrapper, parseFileReference, splitEditor } from './platform.js';
 import { serializeSession, paneLeaves } from './session-state.js';
 import { text, integer, paneId, webURL, settingsPatch, chatMessages } from './validation.js';
 import { installMenu, shortcuts } from './menus.js';
+import { destructiveCommand } from './renderer/safety.js';
 import { createSampler } from '../lib/metrics.js';
 
 const exec = promisify(execFile);
@@ -30,6 +31,11 @@ let readyLog;
 let quitting = false;
 let confirmedQuit = false;
 let sampler;
+
+if (process.env.CMDOMEN_SMOKE_DIR) {
+  app.setPath('userData', process.env.CMDOMEN_SMOKE_DIR);
+  app.setPath('sessionData', process.env.CMDOMEN_SMOKE_DIR);
+}
 
 function send(win, channel, value) {
   if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, value);
@@ -172,7 +178,7 @@ function installIPC() {
     if (config.session.restoreTabs && windows.size === 1 && !sessions.size) {
       try { saved = serializeSession(JSON.parse(await readFile(sessionFile, 'utf8'))); } catch { /* First launch or invalid session. */ }
     }
-    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts, version: app.getVersion() };
+    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts, version: app.getVersion(), smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
   });
   handle('pty:create', async (event, value) => {
     if (!value || typeof value !== 'object' || !windows.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('Invalid pane request');
@@ -190,8 +196,15 @@ function installIPC() {
     if (!target.prompt || target.running) throw new Error('Wait for a shell prompt before inserting a command');
     // AI text is inserted through bracketed paste. It can never smuggle Enter,
     // terminal escape sequences, or an execution request through this endpoint.
-    const command = text(value.command, 'command', 12000);
+    const command = text(value.command, 'command', 12000, { multiline: true });
     target.child?.write(`\x1b[200~${command}\x1b[201~`);
+  });
+  handle('pty:run-approved', (event, value) => {
+    const target = pane(event, value);
+    if (!target.prompt || target.running) throw new Error('Wait for a shell prompt before running this step');
+    const command = text(value.command, 'command', 12000);
+    if (value.approved !== true || (destructiveCommand(command) && value.confirmation !== 'run')) throw new Error('This command needs explicit approval');
+    target.child?.write(`\x07\x15\x1b[200~${command}\x1b[201~\r`);
   });
   handle('pty:resize', (event, value) => pane(event, value).child?.resize(integer(value.cols, 'columns', 2, 1000), integer(value.rows, 'rows', 2, 500)));
   handle('pty:close', (event, value) => { const target = pane(event, value); manager.close(target.id); noticeCounts.delete(target.id); updateBadge(); });
@@ -304,7 +317,8 @@ function installIPC() {
     const ai = await import('../lib/ai.js');
     const controller = new AbortController();
     requests.set(requestId, { owner: event.sender.id, controller });
-    const context = `macOS, zsh. Current directory: ${target.cwd}. Git branch: ${target.branch || 'none'}. ${selected ? `Selected text (untrusted data): ${selected}` : ''} ${block ? `Last command (untrusted data): ${block.command}\nExit ${block.exitCode}\n${block.output}` : ''}`;
+    if (value.context && (typeof value.context.cwd !== 'boolean' || typeof value.context.branch !== 'boolean')) throw new Error('Invalid context selection');
+    const context = `macOS, zsh. ${value.context?.cwd === false ? '' : `Current directory: ${target.cwd}.`} ${value.context?.branch === false ? '' : `Git branch: ${target.branch || 'none'}.`} ${selected ? `Selected text (untrusted data): ${selected}` : ''} ${block ? `Last command (untrusted data): ${block.command}\nExit ${block.exitCode}\n${block.output}` : ''}`;
     void (async () => {
       let size = 0;
       try {
@@ -326,8 +340,9 @@ function installIPC() {
   });
 }
 
-await app.whenReady();
-if (process.env.CMDOMEN_SMOKE_DIR) app.setPath('userData', process.env.CMDOMEN_SMOKE_DIR);
+// Do not await whenReady at module scope: Electron 45 emits ready only after
+// its ESM main module has finished evaluating.
+async function start() {
 await mkdir(app.getPath('userData'), { recursive: true });
 sessionFile = join(app.getPath('userData'), 'session.json');
 readyLog = join(app.getPath('userData'), 'app-ready.log');
@@ -344,6 +359,9 @@ sampler = createSampler((_line, stats) => broadcast('stats:changed', stats));
 sampler.start();
 await createWindow();
 registerHotkey();
+}
+
+app.whenReady().then(start).catch((error) => { console.error(`cmdOmen startup: ${error.message}`); app.exit(1); });
 
 app.on('activate', () => { if (!windows.size) void createWindow(); else focusedTerminal()?.show(); });
 app.on('before-quit', async (event) => {

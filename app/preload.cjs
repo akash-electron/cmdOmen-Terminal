@@ -10,6 +10,7 @@ const on = (channel) => (callback) => {
 contextBridge.exposeInMainWorld('omen', {
   pty: {
     create: invoke('pty:create'), start: invoke('pty:start'), write: invoke('pty:write'), insert: invoke('pty:insert'),
+    runApproved: invoke('pty:run-approved'),
     resize: invoke('pty:resize'), close: invoke('pty:close'), visible: invoke('pty:visible'),
     ack: (value) => ipcRenderer.send('pty:ack', value), onData: on('pty:data'), onExit: on('pty:exit'),
   },

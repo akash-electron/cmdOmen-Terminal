@@ -1,0 +1,124 @@
+import { el, button, icon, showError, toast } from './dom.js';
+import { themes, getTheme, applyTheme } from './themes.js';
+
+export function createSettings(boot) {
+  const root = document.querySelector('#app'); root.className = 'settings-app';
+  let config = boot.settings;
+  const sidebar = el('nav', 'settings-nav'); sidebar.setAttribute('aria-label', 'Settings sections');
+  const brand = el('div', 'settings-brand'); brand.append(icon('omen'), el('h1', '', 'Settings')); sidebar.append(brand);
+  const body = el('main', 'settings-body'); root.append(sidebar, body);
+  const status = el('p', 'settings-status'); status.setAttribute('role', 'status');
+  let section = 'General';
+  function field(form, label, group, key, options = {}) {
+    const wrapper = el('label', options.type === 'checkbox' ? 'toggle-field' : 'field');
+    wrapper.append(el('span', '', label)); let input;
+    const value = config[group]?.[key] ?? options.fallback ?? '';
+    if (options.choices) {
+      input = el('select');
+      for (const [id, name] of options.choices) { const choice = el('option', '', name); choice.value = id; input.append(choice); } input.value = value;
+    } else {
+      input = el('input'); input.type = options.type || 'text';
+      if (input.type === 'checkbox') input.checked = !!value; else input.value = value;
+      if (options.min !== undefined) input.min = options.min;
+      if (options.max !== undefined) input.max = options.max;
+      if (options.step) input.step = options.step;
+      if (options.placeholder) input.placeholder = options.placeholder;
+    }
+    input.dataset.group = group; input.dataset.key = key; input.autocomplete = 'off'; wrapper.append(input);
+    if (options.help) wrapper.append(el('small', 'muted', options.help)); form.append(wrapper); return input;
+  }
+  async function save(form) {
+    const patch = {};
+    for (const input of form.querySelectorAll('[data-group]')) {
+      patch[input.dataset.group] ??= {};
+      patch[input.dataset.group][input.dataset.key] = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
+    }
+    status.textContent = 'Saving…';
+    try { config = await window.omen.settings.save(patch); status.textContent = 'Saved'; }
+    catch (error) { status.textContent = error.message; throw error; }
+  }
+  function render(name) {
+    section = name;
+    for (const node of sidebar.querySelectorAll('button')) node.setAttribute('aria-current', node.textContent === name ? 'page' : 'false');
+    body.replaceChildren(el('h2', '', name));
+    const form = el('form', 'settings-form');
+    const description = {
+      General: 'Make the workspace feel like home.', Appearance: 'A calm canvas for the work in front of you.', Terminal: 'The small details of a good shell.', AI: 'Your assistant, with your own provider.', Shortcuts: 'Keep your hands on the keyboard.', Privacy: 'Choose what this Mac remembers.',
+    };
+    body.append(el('p', 'settings-description muted', description[name]), form);
+    if (name === 'General') {
+      field(form, 'Restore tabs and splits on launch', 'session', 'restoreTabs', { type: 'checkbox' });
+      field(form, 'Enable the Quake window', 'general', 'quake', { type: 'checkbox', help: 'A global shortcut opens a drop-down terminal.' });
+      field(form, 'Quake shortcut', 'general', 'quakeShortcut', { fallback: 'Control+`', help: 'Electron accelerator, for example Control+` or Control+Shift+Space.' });
+    }
+    if (name === 'Appearance') {
+      field(form, 'Theme', 'appearance', 'theme', { choices: [['system', 'System (follow macOS)'], ...Object.entries(themes).map(([key, theme]) => [key, theme.name])] });
+      const swatches = el('div', 'theme-swatches');
+      for (const [id, theme] of Object.entries(themes)) {
+        const swatch = button(theme.name, async () => { config = await window.omen.settings.save({ appearance: { theme: id } }); render('Appearance'); }); swatch.style.background = theme.bg; swatch.style.color = theme.text; swatch.style.borderColor = theme.accent; swatches.append(swatch);
+      }
+      form.append(swatches);
+      field(form, 'Terminal font', 'appearance', 'fontFamily', { placeholder: 'SF Mono, Menlo, Monaco, monospace' });
+      const row = el('div', 'form-columns');
+      field(row, 'Font size', 'appearance', 'fontSize', { type: 'number', min: 9, max: 32 });
+      field(row, 'Line height', 'appearance', 'lineHeight', { type: 'number', min: 1, max: 2, step: '0.05' }); form.append(row);
+      field(form, 'Font ligatures', 'appearance', 'ligatures', { type: 'checkbox', help: 'Join common programming symbols when the font supports them.' });
+      field(form, 'Cursor style', 'appearance', 'cursorStyle', { choices: [['bar', 'Bar'], ['block', 'Block'], ['underline', 'Underline']] });
+      field(form, 'Blink cursor', 'appearance', 'cursorBlink', { type: 'checkbox', fallback: true });
+      field(form, 'Background opacity', 'appearance', 'opacity', { type: 'number', min: 0.5, max: 1, step: '0.05' });
+      field(form, 'Translucent sidebars', 'appearance', 'vibrancy', { type: 'checkbox', fallback: true });
+    }
+    if (name === 'Terminal') {
+      field(form, 'Scrollback lines', 'terminal', 'scrollback', { type: 'number', min: 1000, max: 100000 });
+      field(form, 'Copy selected text automatically', 'terminal', 'copyOnSelect', { type: 'checkbox' });
+      field(form, 'Review multiline paste', 'terminal', 'confirmMultilinePaste', { type: 'checkbox', help: 'The zsh integration always stages multiline input for review.' });
+      field(form, 'Notify after this many seconds', 'terminal', 'notifyAfterSeconds', { type: 'number', min: 0, max: 3600, help: 'Only when the command finishes in the background.' });
+    }
+    if (name === 'AI') {
+      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [['opencode-agentrouter', 'opencode-agentrouter'], ['openai', 'OpenAI-compatible API']] });
+      const cli = el('div', 'settings-group');
+      field(cli, 'CLI command', 'ai', 'cliCommand', { fallback: 'opencode-agentrouter' });
+      field(cli, 'CLI model', 'ai', 'cliModel', { fallback: 'xingchiapi/gpt-6.1-sol', help: 'Use the provider and model configured in your installed CLI.' });
+      if (!config.ai.cliModel) cli.querySelector('[data-key="cliModel"]').value = 'xingchiapi/gpt-6.1-sol';
+      const api = el('div', 'settings-group');
+      field(api, 'Base URL', 'ai', 'baseURL', { placeholder: 'https://api.example.com/v1' });
+      const model = field(api, 'Model', 'ai', 'model'); model.setAttribute('list', 'ai-models');
+      const models = el('datalist'); models.id = 'ai-models'; api.append(models);
+      api.append(button('Fetch models', async () => { await save(form); const values = await window.omen.ai.models(); models.replaceChildren(...values.map((value) => { const node = el('option'); node.value = value; return node; })); status.textContent = values.length ? `${values.length} models available` : 'This backend does not list models.'; }));
+      field(api, 'API format', 'ai', 'api', { choices: [['chat', 'Chat completions'], ['responses', 'Responses API']] });
+      const keyLabel = el('label', 'field'); keyLabel.append(el('span', '', 'API key'));
+      const key = el('input'); key.type = 'password'; key.autocomplete = 'new-password'; key.placeholder = 'Saved in macOS Keychain'; keyLabel.append(key);
+      const keyStatus = el('small', 'muted', 'No key saved'); keyLabel.append(keyStatus);
+      window.omen.ai.key().then((mask) => { keyStatus.textContent = mask || 'No key saved'; }).catch((error) => { keyStatus.textContent = error.message; });
+      api.append(keyLabel, button('Save API key', async () => { const mask = await window.omen.ai.key({ key: key.value }); key.value = ''; keyStatus.textContent = mask; toast('API key saved in Keychain'); }));
+      form.append(cli, api);
+      function backendChanged() { cli.hidden = backend.value !== 'opencode-agentrouter'; api.hidden = backend.value !== 'openai'; }
+      backend.addEventListener('change', backendChanged); backendChanged();
+      field(form, 'Timeout (milliseconds)', 'ai', 'timeoutMs', { type: 'number', min: 1000, max: 300000 });
+      form.append(button('Test connection', async (event) => {
+        const button = event.currentTarget; button.disabled = true; status.textContent = 'Testing connection…';
+        try { await save(form); status.textContent = 'Testing connection…'; const result = await window.omen.ai.test(); status.textContent = result.message; status.classList.toggle('danger', !result.ok); }
+        finally { button.disabled = false; }
+      }, { glyph: 'spark' }));
+    }
+    if (name === 'Shortcuts') {
+      const table = el('table', 'shortcuts-table');
+      for (const [label, shortcut] of boot.shortcuts) { const row = el('tr'); const key = el('td'); key.append(el('kbd', '', shortcut)); row.append(el('td', '', label), key); table.append(row); }
+      form.append(table, el('p', 'muted', 'Also: Alt+/ cycles shell suggestions. Ctrl+G discards a staged paste. Option+Up/Down reorders a focused tab or to-do.'));
+    }
+    if (name === 'Privacy') {
+      form.append(el('p', 'muted', 'Session restore keeps folder paths, tab names, and split layout on this Mac. Command output and AI conversations stay in memory. API keys are stored in macOS Keychain.'));
+      form.append(button('Clear saved session', async () => { if (await window.omen.app.confirm({ message: 'Clear the saved workspace layout?' })) { await window.omen.app.clearSession(); status.textContent = 'Saved session cleared'; } }));
+      form.append(button('Clear AI history', async () => { await window.omen.app.clearAI(); status.textContent = 'AI history cleared'; }));
+    }
+    if (!['Shortcuts', 'Privacy'].includes(name)) {
+      const actions = el('div', 'settings-actions'); actions.append(button('Save changes', () => save(form), { className: 'primary' })); form.append(actions);
+    }
+    form.addEventListener('submit', (event) => { event.preventDefault(); save(form).catch(showError); }); body.append(status);
+  }
+  for (const name of ['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy']) sidebar.append(button(name, () => render(name)));
+  sidebar.append(el('span', 'settings-version muted', `cmdOmen ${boot.version}`));
+  window.omen.settings.onChange((next) => { config = next; applyTheme(getTheme(config.appearance.theme, boot.dark), config.appearance.opacity); });
+  window.omen.app.onTheme((dark) => { boot.dark = dark; applyTheme(getTheme(config.appearance.theme, dark), config.appearance.opacity); });
+  applyTheme(getTheme(config.appearance.theme, boot.dark)); render(section);
+}

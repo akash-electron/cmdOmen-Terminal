@@ -6,6 +6,8 @@ import { text, integer, paneId, webURL, settingsPatch, chatMessages } from '../a
 import { serializeSession, paneLeaves, splitPane, removePane } from '../app/session-state.js';
 import { shellQuote, shellEnvironment, nodeWrapper, parseFileReference, splitEditor } from '../app/platform.js';
 import { parseGitStatus } from '../app/git.js';
+import { renderIcon } from '../scripts/icon-png.mjs';
+import { inflateSync } from 'node:zlib';
 
 test('app OSC parser validates every protocol payload and UTF-8', () => {
   for (const type of ['prompt', 'paste']) {
@@ -113,4 +115,16 @@ test('app file references and editor arguments are parsed without evaluating she
 
 test('app Git parser counts porcelain v2 changes and ahead/behind', () => {
   assert.deepEqual(parseGitStatus('# branch.head main\n# branch.ab +2 -3\n1 .M file\n2 R. rename\nu conflict\n? new'), { repository: true, branch: 'main', ahead: 2, behind: 3, changed: 4 });
+});
+
+test('app icon renders a deterministic RGBA PNG with transparent rounded corners and teal glyph', () => {
+  const png = renderIcon(32);
+  assert.deepEqual(png.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.equal(png.readUInt32BE(16), 32); assert.equal(png.readUInt32BE(20), 32);
+  const length = png.readUInt32BE(33);
+  const pixels = inflateSync(png.subarray(41, 41 + length));
+  assert.equal(pixels[4], 0);
+  const center = 16 * 129 + 1 + 16 * 4;
+  assert.equal(pixels[center + 3], 255); assert.ok(pixels[center + 1] > pixels[center]);
+  assert.deepEqual(renderIcon(32), png);
 });

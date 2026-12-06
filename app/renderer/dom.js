@@ -1,0 +1,60 @@
+const paths = {
+  omen: 'M12 2 22 12 12 22 2 12Z M12 8 16 12 12 16 8 12Z',
+  plus: 'M12 5v14M5 12h14', close: 'm6 6 12 12M18 6 6 18', terminal: 'm5 6 5 6-5 6M13 18h6',
+  branch: 'M6 4v12a3 3 0 0 0 6 0v-3a5 5 0 0 1 5-5M4 4h4M15 6l2 2-2 2',
+  spark: 'm12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z',
+  tasks: 'm3 6 2 2 3-4M11 6h10M3 13l2 2 3-4M11 13h10M11 20h10',
+  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z',
+  search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14m5 12 6 6',
+  sidebar: 'M3 4h18v16H3ZM9 4v16', split: 'M3 4h18v16H3ZM12 4v16', down: 'm7 10 5 5 5-5',
+  play: 'm8 5 11 7-11 7Z', copy: 'M8 8h13v13H8ZM16 8V3H3v13h5', arrow: 'M5 12h14m-6-6 6 6-6 6',
+  check: 'm5 12 4 4L19 6', stop: 'M6 6h12v12H6Z', image: 'M3 3h18v18H3ZM3 17l6-6 5 5 3-3 4 4M16 7h1',
+  link: 'm10 14 4-4M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
+};
+
+export function icon(name) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  node.setAttribute('viewBox', '0 0 24 24'); node.setAttribute('fill', 'none'); node.setAttribute('stroke', 'currentColor'); node.setAttribute('stroke-width', '1.5'); node.setAttribute('stroke-linecap', 'round'); node.setAttribute('stroke-linejoin', 'round'); node.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(node.namespaceURI, 'path'); path.setAttribute('d', paths[name] || paths.terminal); node.append(path);
+  return node;
+}
+
+export function el(tag, className = '', content) {
+  const node = document.createElement(tag); if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+export function button(label, action, { glyph, className = '', title = label } = {}) {
+  const node = el('button', className); node.type = 'button'; node.title = title; node.setAttribute('aria-label', label);
+  if (glyph) node.append(icon(glyph));
+  if (!className.includes('icon-button')) node.append(document.createTextNode(label));
+  node.addEventListener('click', (event) => { Promise.resolve(action(event)).catch(showError); });
+  return node;
+}
+
+export function showError(error) { toast(error?.message || String(error), true); }
+export function toast(message, error = false) {
+  const container = document.querySelector('#toasts') || document.body.appendChild(Object.assign(el('div', 'toasts'), { id: 'toasts' }));
+  container.setAttribute('role', 'status');
+  const node = el('div', `toast${error ? ' error' : ''}`, message); container.append(node);
+  setTimeout(() => node.remove(), error ? 8000 : 3500);
+}
+
+export function copy(value) { return navigator.clipboard.writeText(value).then(() => toast('Copied')); }
+
+export function dialogForm(title, initial = '', { label = 'Name', confirm = 'Save', type = 'text', detail = '' } = {}) {
+  return new Promise((resolve) => {
+    const previous = document.activeElement;
+    const dialog = el('dialog', 'input-dialog');
+    const form = el('form'); form.method = 'dialog';
+    const heading = el('h2', '', title); const field = el('label', 'field', label); const input = el('input'); input.type = type; input.value = initial; field.append(input);
+    const actions = el('div', 'dialog-actions');
+    const cancel = button('Cancel', () => dialog.close('cancel'));
+    const submit = el('button', 'primary', confirm); submit.type = 'submit'; actions.append(cancel, submit);
+    form.append(heading); if (detail) form.append(el('p', 'muted', detail)); form.append(field, actions); dialog.append(form); document.body.append(dialog);
+    form.addEventListener('submit', (event) => { event.preventDefault(); dialog.close('save'); });
+    dialog.addEventListener('close', () => { resolve(dialog.returnValue === 'save' ? input.value : null); dialog.remove(); previous?.focus(); }, { once: true });
+    dialog.showModal(); input.focus(); input.select();
+  });
+}
