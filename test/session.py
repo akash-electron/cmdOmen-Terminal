@@ -507,6 +507,12 @@ def editing_session(home, cwd):
         shell.expect(rb"Copied to clipboard")
         assert clipboard.read_text() == "select-this"
 
+        shell.send(b"printf '\\033]52;c;b3NjLWNvcHk=\\007'\r")
+        deadline = time.monotonic() + 3
+        while clipboard.read_text() != "osc-copy" and time.monotonic() < deadline:
+            shell.read(0.05)
+        assert clipboard.read_text() == "osc-copy"
+
         shell.send(b"pwd\r")
         shell.expect(CLEAR_ROW + re.escape(str(cwd / folder).encode()))
 
