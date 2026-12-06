@@ -6,6 +6,7 @@ if ! is-at-least 5.9; then
 fi
 
 zmodload zsh/zle || return 0
+zmodload zsh/datetime
 
 typeset -g _cmdomen_project='' _cmdomen_head='' _cmdomen_ghost='' _cmdomen_dismissed=''
 typeset -g _cmdomen_status='' _cmdomen_branch='' _cmdomen_base_prompt=${RPROMPT-} _cmdomen_rendered_prompt=${RPROMPT-}
@@ -14,6 +15,8 @@ typeset -g _cmdomen_paste='' _cmdomen_paste_badge=''
 typeset -gi _cmdomen_watching=0 _cmdomen_owns_ghost=0
 typeset -ga _cmdomen_recent=() _cmdomen_here=()
 typeset -gA _cmdomen_project_recent=()
+typeset -g _cmdomen_command_started='' _cmdomen_ai_original=''
+typeset -gi _cmdomen_ai_fd=-1 _cmdomen_ai_pid=0
 
 _cmdomen_cwd_changed() {
   emulate -L zsh
@@ -91,6 +94,10 @@ _cmdomen_hint() {
 _cmdomen_redraw() {
   emulate -L zsh
   _cmdomen_clear_ghost
+  if (( _cmdomen_ai_fd >= 0 )); then
+    POSTDISPLAY=' ⠋ asking AI…'
+    return 0
+  fi
   if [[ -n $_cmdomen_paste_badge && $CONTEXT == start && $ZLE_STATE != *isearch* ]]; then
     local style=fg=183,bg=54,bold
     (( ${+NO_COLOR} )) && style=underline
@@ -186,13 +193,108 @@ _cmdomen_bracketed_paste() {
 }
 
 _cmdomen_review_or_accept() {
-  if [[ -n $_cmdomen_paste_badge ]]; then
+  if (( _cmdomen_ai_fd >= 0 )); then
+    return 0
+  elif [[ -n $_cmdomen_paste_badge ]]; then
     CUTBUFFER=$_cmdomen_paste
     LBUFFER+=$_cmdomen_paste
     _cmdomen_clear_paste
+  elif [[ $CONTEXT == start && $BUFFER == '# '* && $BUFFER != *$'\n'* ]]; then
+    _cmdomen_ask_command
   else
     zle _cmdomen_original_accept -- "$@"
   fi
+}
+
+_cmdomen_close_ai() {
+  if (( _cmdomen_ai_fd >= 0 )); then
+    zle -F "$_cmdomen_ai_fd"
+    exec {_cmdomen_ai_fd}<&-
+    _cmdomen_ai_fd=-1
+  fi
+  POSTDISPLAY=''
+}
+
+_cmdomen_ai_read() {
+  local answer=''
+  if [[ -z ${2-} ]] && IFS= builtin read -r -u "$1" answer &&
+     [[ -n $answer && $answer != 'CmdOmen: '* && $answer != *[[:cntrl:]]* && ${#answer} -le 8192 ]]; then
+    _cmdomen_close_ai
+    BUFFER=$answer
+    CURSOR=${#BUFFER}
+    _cmdomen_dismissed=$BUFFER
+  else
+    _cmdomen_close_ai
+    BUFFER=$_cmdomen_ai_original
+    CURSOR=${#BUFFER}
+    answer=${answer//[[:cntrl:]]/ }
+    zle -M "${answer:-AI did not return a command. Run cmdOmen ai setup.}"
+  fi
+  _cmdomen_ai_pid=0
+  zle -R
+}
+
+_cmdomen_ask_command() {
+  _cmdomen_clear_ghost
+  _cmdomen_ai_original=$BUFFER
+  if [[ -z ${CMDOMEN_NODE-} || -z ${CMDOMEN_CLI-} ]]; then
+    zle -M 'AI helper is unavailable. Restart CmdOmen.'
+    return 0
+  fi
+  local request=${BUFFER[3,-1]} encoded
+  if (( _cmdomen_tui )); then
+    encoded=$(builtin print -rn -- "$request" | command base64 | command tr -d '\r\n')
+    builtin printf '\e]6977;ai=%s\e\\' "$encoded"
+  fi
+  # zsh leaves $! at zero for `exec {fd}< <(...)`. Read the subshell's PID
+  # before it execs Node so Ctrl+C can cancel that exact helper in --plain too.
+  exec {_cmdomen_ai_fd}< <(
+    zmodload zsh/system
+    builtin print -r -- "$sysparams[pid]"
+    exec "$CMDOMEN_NODE" "$CMDOMEN_CLI" ai --command -- "$request" 2>&1
+  )
+  IFS= builtin read -r -u "$_cmdomen_ai_fd" _cmdomen_ai_pid
+  zle -F -w "$_cmdomen_ai_fd" _cmdomen_ai_read
+  POSTDISPLAY=' ⠋ asking AI…'
+  zle -R
+}
+
+_cmdomen_interrupt() {
+  if (( _cmdomen_ai_fd >= 0 )); then
+    (( _cmdomen_ai_pid > 0 )) && kill -TERM "$_cmdomen_ai_pid" 2>/dev/null
+    _cmdomen_close_ai
+    _cmdomen_ai_pid=0
+    BUFFER=$_cmdomen_ai_original
+    CURSOR=${#BUFFER}
+    zle -M 'AI request cancelled'
+  else
+    zle .send-break
+  fi
+}
+
+# zsh handles the terminal's interrupt character as SIGINT before key bindings.
+# Preserve an existing user trap and enter a widget to safely change BUFFER.
+if (( $+functions[TRAPINT] )); then
+  functions[_cmdomen_original_trapint]=$functions[TRAPINT]
+fi
+TRAPINT() {
+  if (( _cmdomen_ai_fd >= 0 )); then
+    zle _cmdomen_interrupt
+    return 0
+  fi
+  if (( $+functions[_cmdomen_original_trapint] )); then
+    _cmdomen_original_trapint "$@"
+  else
+    return $(( 128 + $1 ))
+  fi
+}
+
+_cmdomen_before_command() {
+  (( _cmdomen_tui )) || return 0
+  local encoded
+  encoded=$(builtin print -rn -- "$1" | command base64 | command tr -d '\r\n')
+  builtin printf '\e]6977;cmd=%s\e\\' "$encoded"
+  _cmdomen_command_started=$EPOCHREALTIME
 }
 
 _cmdomen_keep_session() {
@@ -253,7 +355,14 @@ _cmdomen_update_prompt() {
 }
 
 _cmdomen_before_prompt() {
+  local -i command_exit=$?
   emulate -L zsh
+  if (( _cmdomen_tui )) && [[ -n $_cmdomen_command_started ]]; then
+    local -i elapsed=$(( (EPOCHREALTIME - _cmdomen_command_started) * 1000 ))
+    (( elapsed < 0 )) && elapsed=0
+    builtin printf '\e]6977;exit=%d|%d\e\\' "$command_exit" "$elapsed"
+    _cmdomen_command_started=''
+  fi
   _cmdomen_branch=''
   if (( _cmdomen_show_stats || _cmdomen_tui )); then
     local ref branch
@@ -345,16 +454,25 @@ _cmdomen_cwd_changed
 _cmdomen_before_prompt
 add-zsh-hook chpwd _cmdomen_cwd_changed
 add-zsh-hook precmd _cmdomen_before_prompt
+add-zsh-hook preexec _cmdomen_before_command
 add-zle-hook-widget line-init _cmdomen_line_init
 add-zle-hook-widget line-finish _cmdomen_line_finish
+
+# Both front-ends and --plain use the same review-before-running AI widget.
+zle -A accept-line _cmdomen_original_accept
+zle -N accept-line _cmdomen_review_or_accept
+zle -N _cmdomen_interrupt
+zle -N _cmdomen_ai_read
+for _cmdomen_keymap in emacs viins vicmd; do
+  bindkey -M "$_cmdomen_keymap" '^C' _cmdomen_interrupt
+done
+unset _cmdomen_keymap
 
 if (( _cmdomen_tui )); then
   setopt IGNORE_EOF
   zle_bracketed_paste=($'\e[?2004h' $'\e[?2004l')
   zle -N _cmdomen_keep_session
   zle -N _cmdomen_clear_output
-  zle -A accept-line _cmdomen_original_accept
-  zle -N accept-line _cmdomen_review_or_accept
   zle -N bracketed-paste _cmdomen_bracketed_paste
   for _cmdomen_keymap in emacs viins vicmd; do
     bindkey -M "$_cmdomen_keymap" '^D' _cmdomen_keep_session

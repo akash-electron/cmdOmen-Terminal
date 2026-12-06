@@ -10,6 +10,12 @@ const help = `CmdOmen — command suggestions and live stats in a zsh workspace.
 Usage:
   cmdOmen [directory] [--private] [--no-stats] [--plain]
   cmdOmen stats [--json]
+  cmdOmen ai [--command] "question"
+  cmdOmen ai --explain              # JSON error context from stdin
+  cmdOmen ai setup | status
+  cmdOmen tasks [--json]
+  cmdOmen run <task-name>
+  cmdOmen todo [add <text> | done <n> | rm <n>]
   cmdOmen --help | --version
 
 In the workspace:
@@ -19,6 +25,10 @@ In the workspace:
   Ctrl+] then 1–9 Jump to a tab; [ and ] switch to the previous or next tab
   Ctrl+] then w   Confirm closing the current tab when multiple tabs are open
   Ctrl+] then c   Send Ctrl+] to the program (telnet, serial consoles)
+  Ctrl+] then a   Ask AI; Esc closes the answer
+  Ctrl+] then e   Explain the last failed command; i inserts a suggested fix
+  Ctrl+] then t/o Project tasks / to-dos
+  # request       Ask AI for a command; review it before pressing Enter again
   Wheel/trackpad  Scroll output inside the terminal pane
   Shift+PgUp/Dn   Scroll back or forward through terminal output
   Right arrow     Accept a suggestion without running it
@@ -49,6 +59,11 @@ async function main(args) {
     return;
   }
   const isStats = args[0] === 'stats';
+  if (['ai', 'tasks', 'run', 'todo'].includes(args[0])) {
+    const { runCommand } = await import('../lib/commands.js');
+    process.exitCode = await runCommand(args[0], args.slice(1));
+    return;
+  }
   if (isStats && (args.length === 1 || (args.length === 2 && args[1] === '--json'))) {
     const stats = await snapshot();
     if (args[1] === '--json') {
@@ -95,5 +110,5 @@ function invalidArguments() {
 try {
   await main(process.argv.slice(2));
 } catch (error) {
-  reportError(error.message, 1);
+  reportError(error.message.replace(/[\x00-\x1f\x7f-\x9f]/g, ' '), error.exitCode ?? 1);
 }

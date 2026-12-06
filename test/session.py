@@ -10,6 +10,7 @@ import re
 import select
 import signal
 import struct
+import json
 import subprocess
 import sys
 import tempfile
@@ -412,6 +413,100 @@ def bootstrap_recovery(home, cwd):
     print("ok: wiped precmd hooks recover through ZLE; missing integration warns after four seconds")
 
 
+def ai_tasks_workspace(home, cwd):
+    settings = home / "ai-settings" / "cmdomen"
+    settings.mkdir(parents=True)
+    fake = home / "fake-ai.py"
+    fake.write_text(
+        f"#!{sys.executable}\nimport json,os,sys,time\nfrom pathlib import Path\n"
+        "home=Path(os.environ['HOME'])\n(home/'ai-pid').write_text(str(os.getpid()))\n"
+        "prompt=sys.argv[-1]\n(home/'ai-context').write_text(prompt)\n"
+        "if (home/'ai-slow').exists(): time.sleep(30)\n"
+        "if (home/'ai-fail').exists(): sys.exit(1)\n"
+        "if 'Suggest exactly one shell' in prompt:\n"
+        "    answer=json.dumps({'command':'echo reviewed-command; : > \"$HOME/ai-executed\"','explanation':'Review first'})\n"
+        "elif 'Explain this shell error' in prompt:\n"
+        "    answer='Fixture explanation.\\n```sh\\necho fixed-command; : > \"$HOME/fix-executed\"\\n```'\n"
+        "else: answer='fixture answer\\n'*60+'tail-of-answer'\n"
+        "print(json.dumps({'type':'text','part':{'text':answer}}),flush=True)\n")
+    fake.chmod(0o700)
+    (settings / "config.json").write_text(json.dumps({"ai": {"cliCommand": str(fake)}}))
+    env = {"XDG_CONFIG_HOME": str(settings.parent), "NO_COLOR": "1"}
+    (cwd / "Makefile").write_text('fixture:\n\t@touch "$(HOME)/task-executed"\n')
+    for mode in ((), ("--plain",)):
+        executed = home / "ai-executed"
+        executed.unlink(missing_ok=True)
+        with Terminal(home, cwd, "--private", "--no-stats", *mode, extra_env=env) as shell:
+            shell.expect(PROMPT)
+            shell.send(b"# list big files here\r")
+            shell.expect(rb"asking AI")
+            shell.expect(rb"echo reviewed-command; : >")
+            assert not executed.exists(), "AI command ran before review"
+            shell.send(b"\r")
+            shell.expect(CLEAR_ROW + rb"reviewed-command" if not mode else rb"\r\nreviewed-command\r\n")
+            deadline = time.monotonic() + 2
+            while not executed.exists() and time.monotonic() < deadline:
+                shell.read(0.05)
+            assert executed.exists()
+            (home / "ai-slow").touch()
+            shell.send(b"# cancel request\r")
+            shell.expect(rb"asking AI")
+            shell.send(b"\x03")
+            shell.expect(rb"AI request cancelled")
+            (home / "ai-slow").unlink()
+            shell.send(b"\x15")
+            (home / "ai-fail").touch()
+            shell.send(b"# failing request\r")
+            shell.expect(rb"exited 1")
+            (home / "ai-fail").unlink()
+            shell.send(b"\x15")
+            shell.exit()
+    with Terminal(home, cwd, "--private", "--no-stats", extra_env=env) as shell:
+        shell.expect(rb"Ready for input")
+        shell.send(b"echo block-output; false\r")
+        shell.expect(CLEAR_ROW + rb"block-output")
+        shell.send(b"\x1d")
+        shell.expect(rb"Explain last error")
+        shell.send(b"e")
+        shell.expect(rb"Fixture explanation")
+        assert 'block-output' in (home / "ai-context").read_text()
+        shell.send(b"i")
+        shell.expect(rb"echo fixed-command")
+        assert not (home / "fix-executed").exists()
+        shell.send(b"\x15\x1da")
+        shell.expect(rb"Ask AI")
+        shell.send(b"say hello\r")
+        shell.expect(rb"fixture answer")
+        shell.send(b"\x1b[6;2~" * 3)
+        shell.expect(rb"tail-of-answer")
+        shell.send(b"\x1b")
+        shell.expect(rb"Ready for input")
+        shell.send(b"\x1dt")
+        shell.expect(rb"Project tasks")
+        shell.expect(rb"make: fixture")
+        shell.send(b"\r")
+        shell.expect(rb"make fixture")
+        assert not (home / "task-executed").exists()
+        shell.send(b"\x15")
+        shell.expect(rb"Ready for input")
+        shell.send(b"\x1do")
+        shell.expect(rb"Project to-dos")
+        shell.send(b"n")
+        shell.expect(rb"New to-do")
+        shell.send(b"review fixture\r")
+        shell.expect(rb"\[ \] review fixture")
+        shell.send(b" ")
+        shell.expect(rb"\[x\] review fixture")
+        shell.send(b"x")
+        shell.expect(rb"No to-dos")
+        shell.send(b"\x1b")
+        shell.expect(rb"Ready for input")
+        shell.send(b"sleep 2.1; false\r")
+        shell.expect("✗ exit 1 · 2.".encode(), timeout=5)
+        shell.exit()
+    print("ok: AI commands require review, cancellation/error recovery, command explanations, panels and to-dos")
+
+
 def workspace_tabs(home, cwd):
     first_status = rb"\x1b\[4;1H\x1b\[0m\x1b\[2K +"
     first_narrow = "› 1 release n… ×".encode()
@@ -664,6 +759,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     mouse_program(home, first)
     background_resize(home, first)
     bootstrap_recovery(home, first)
+    ai_tasks_workspace(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
