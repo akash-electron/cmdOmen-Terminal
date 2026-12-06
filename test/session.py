@@ -393,6 +393,25 @@ def background_resize(home, cwd):
     print("ok: hidden tabs resize after 250 ms without activation")
 
 
+def bootstrap_recovery(home, cwd):
+    profile = home / "reset-hooks"
+    profile.mkdir()
+    (profile / ".zshrc").write_text("precmd_functions=()\nPROMPT='recovery> '\n")
+    with Terminal(home, cwd, "--no-stats", dotdir=profile) as shell:
+        shell.expect(rb"Ready for input")
+        shell.send(b"git stat")
+        shell.expect_frame_updates(rb"git stat" + GHOST + rb"us", rb"Show working tree changes")
+        shell.send(b"\x15exit\r")
+        shell.expect(rb"\x1b\[\?1049l")
+        assert shell.wait_for_exit() == 0
+    (profile / ".zshrc").write_text(
+        "precmd_functions=()\nzle-line-init() { :; }\nzle -N zle-line-init\nPROMPT='no-hooks> '\n")
+    with Terminal(home, cwd, "--no-stats", dotdir=profile) as shell:
+        shell.expect(rb"zsh integration not loaded", timeout=6)
+        shell.exit()
+    print("ok: wiped precmd hooks recover through ZLE; missing integration warns after four seconds")
+
+
 def workspace_tabs(home, cwd):
     first_status = rb"\x1b\[4;1H\x1b\[0m\x1b\[2K +"
     first_narrow = "› 1 release n… ×".encode()
@@ -644,6 +663,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     palette_control(home, first)
     mouse_program(home, first)
     background_resize(home, first)
+    bootstrap_recovery(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:

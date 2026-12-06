@@ -34,16 +34,25 @@ if [[ $_cmdomen_private != 1 ]]; then
 fi
 
 _cmdomen_start_on_prompt() {
+  [[ -n ${_cmdomen_boot_dir-} ]] || return 0
   add-zsh-hook -d precmd _cmdomen_start_on_prompt
+  add-zle-hook-widget -d line-init _cmdomen_start_on_prompt
   local integration="$_cmdomen_boot_dir/integration.zsh"
   unset _cmdomen_boot_dir _cmdomen_private
   unfunction _cmdomen_restore_zdotdir
   if [[ -o zle ]]; then
     builtin source "${integration:h}/suggestions.zsh"
     builtin source "$integration"
+    if [[ -n ${WIDGET-} ]]; then
+      _cmdomen_line_init
+      zle .reset-prompt
+    fi
   fi
   return 0
 }
 
-autoload -Uz add-zsh-hook
+autoload -Uz add-zsh-hook add-zle-hook-widget
 add-zsh-hook precmd _cmdomen_start_on_prompt
+if zmodload zsh/zle 2>/dev/null; then
+  add-zle-hook-widget line-init _cmdomen_start_on_prompt
+fi
