@@ -223,6 +223,13 @@ _cmdomen_report_cwd() {
 _cmdomen_workbench_context() {
   _cmdomen_report_cwd
   [[ ${CMDOMEN_NATIVE_PROMPT-} == 1 ]] && return 0
+  if [[ ${CMDOMEN_NATIVE_PROMPT-} != 0 ]] && {
+    (( $+functions[p10k] || $+functions[prompt_powerlevel9k_setup] ||
+       $+functions[starship_precmd] || ${+STARSHIP_SHELL} || $+functions[prompt_pure_setup] )) ||
+    [[ -n ${ZSH_THEME-} ]]
+  }; then
+    return 0
+  fi
   if (( ${+NO_COLOR} )); then
     PROMPT='%1~ %(?..[exit %?] )%(!.#.❯) '
   else
