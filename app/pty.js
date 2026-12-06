@@ -1,0 +1,60 @@
+import pty from '@lydell/node-pty';
+import { randomUUID } from 'node:crypto';
+import { createFlowControl } from './flow.js';
+import { createOscScanner } from './protocol.js';
+import { shellEnvironment } from './platform.js';
+
+export function createPtyManager(options) {
+  const panes = new Map();
+  return {
+    panes,
+    create({ owner, cwd, cols = 100, rows = 30, send }) {
+      if ([...panes.values()].filter((pane) => pane.owner === owner).length >= 48) throw new Error('Maximum of 48 panes per window');
+      const id = randomUUID();
+      const pane = { id, owner, cwd, prompt: false, running: false, command: '', output: '', branch: '', visible: true, ready: false, gitAt: -Infinity, gitPending: false };
+      panes.set(id, pane);
+      // Subscribe/start is separate so the renderer can mount xterm before any data.
+      pane.start = () => {
+        if (pane.child) return;
+        const child = pty.spawn('/bin/zsh', ['-l', '-i'], {
+          name: 'xterm-256color', cols, rows, cwd,
+          env: shellEnvironment(process.env, options), encoding: 'utf8',
+        });
+        pane.child = child;
+        pane.flow = createFlowControl(() => child.pause(), () => child.resume());
+        const scan = createOscScanner((event) => {
+          if (event.type === 'cmd') { pane.command = event.value; pane.output = ''; pane.running = true; pane.prompt = false; }
+          if (event.type === 'path') { pane.cwd = event.value; options.context?.(pane); }
+          if (event.type === 'branch') pane.branch = event.value;
+          if (event.type === 'exit') { pane.running = false; options.finished?.(pane, event); }
+          if (event.type === 'prompt') {
+            pane.prompt = event.value;
+            if (event.value) {
+              pane.running = false;
+              options.context?.(pane);
+              if (!pane.ready) { pane.ready = true; options.ready?.(pane); }
+            }
+          }
+        });
+        child.onData((data) => {
+          scan(data);
+          if (pane.running) pane.output = (pane.output + data).slice(-8000);
+          const sequence = pane.flow.issue(Buffer.byteLength(data));
+          send('pty:data', { id, data, sequence });
+        });
+        child.onExit(({ exitCode, signal }) => {
+          send('pty:exit', { id, exitCode, signal });
+          panes.delete(id);
+        });
+      };
+      return { id, cwd };
+    },
+    close(id) {
+      const pane = panes.get(id);
+      if (!pane) return;
+      panes.delete(id);
+      try { pane.child?.kill(); } catch { /* The shell may already have exited. */ }
+    },
+    closeOwner(owner) { for (const pane of panes.values()) if (pane.owner === owner) this.close(pane.id); },
+  };
+}

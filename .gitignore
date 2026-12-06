@@ -4,3 +4,6 @@
 /shell/.zsh_sessions/
 /shell/.zsh_history*
 __pycache__/
+/release/
+/app/dist/
+/build/*.iconset/

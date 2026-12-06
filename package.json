@@ -3,16 +3,31 @@
   "version": "0.5.1",
   "description": "A full-screen zsh terminal workbench with inline command suggestions, multiline paste review, drag-to-copy, and live system stats.",
   "type": "module",
+  "main": "app/main.js",
   "bin": {
     "cmdOmen": "./bin/cmdomen.js"
   },
-  "files": ["bin/cmdomen.js", "lib/*.js", "shell/.zshenv", "shell/.zshrc", "shell/integration.zsh", "shell/suggestions.zsh"],
+  "files": [
+    "bin/cmdomen.js",
+    "lib/*.js",
+    "shell/.zshenv",
+    "shell/.zshrc",
+    "shell/integration.zsh",
+    "shell/suggestions.zsh"
+  ],
   "scripts": {
     "test": "node --test",
-    "test:pty": "python3 test/session.py"
+    "test:pty": "python3 test/session.py",
+    "build:ui": "node scripts/build-ui.mjs",
+    "app": "npm run build:ui && electron .",
+    "dist": "npm run build:ui && electron-builder --mac dmg --arm64",
+    "dist:universal": "npm run build:ui && electron-builder --mac dmg --universal",
+    "icon": "node scripts/make-icon.mjs",
+    "test:app": "node --test test/app-*.test.js",
+    "test:app:smoke": "node scripts/smoke-app.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "keywords": [
     "terminal",
@@ -37,8 +52,77 @@
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
+  "build": {
+    "appId": "dev.akash.cmdomen",
+    "productName": "cmdOmen",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "app/**",
+      "lib/**",
+      "shell/**",
+      "bin/**",
+      "package.json",
+      "node_modules/**",
+      "!**/*.tgz",
+      "!test/**",
+      "!agent-tasks/**",
+      "!scratchpad/**"
+    ],
+    "asarUnpack": [
+      "node_modules/@lydell/**",
+      "shell/**",
+      "bin/**"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "hardenedRuntime": false,
+      "identity": null
+    },
+    "dmg": {
+      "title": "cmdOmen",
+      "artifactName": "cmdOmen-${version}-${arch}.${ext}",
+      "window": {
+        "width": 540,
+        "height": 360
+      },
+      "contents": [
+        {
+          "x": 150,
+          "y": 170
+        },
+        {
+          "x": 390,
+          "y": 170,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  },
   "dependencies": {
     "@lydell/node-pty": "1.2.0-beta.18",
-    "@xterm/headless": "6.0.0"
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/addon-unicode11": "^0.9.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/addon-webgl": "^0.19.0",
+    "@xterm/headless": "6.0.0",
+    "@xterm/xterm": "^6.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   }
 }
