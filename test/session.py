@@ -343,6 +343,31 @@ def palette_control(home, cwd):
     print("ok: palette c forwards exactly one Ctrl+] to the active program")
 
 
+def mouse_program(home, cwd):
+    cases = [
+        ("\\x1b[?1000h\\x1b[?1006h", b"\x1b[<0;40;6M\x1b[<65;40;6M\x1b[<0;40;6m",
+         b"\x1b[<0;13;5M\x1b[<65;13;5M\x1b[<0;13;5m"),
+        ("\\x1b[?1000h", b"\x1b[<2;130;6M", b"\x1b[M" + bytes([34, 135, 37])),
+        ("\\x1b[?1049h\\x1b[?1h", b"\x1b[<64;40;6M", b"\x1bOA" * 3),
+    ]
+    with Terminal(home, cwd, "--private", "--no-stats") as shell:
+        shell.expect(rb"Ready for input")
+        for modes, reports, expected in cases:
+            fixture = home / "mouse-child.py"
+            fixture.write_text(
+                "import os,tty,termios\nold=termios.tcgetattr(0)\ntty.setraw(0)\n"
+                f"print('{modes}mouse-ready',flush=True)\ndata=b''\n"
+                f"while len(data)<{len(expected)}:\n    data+=os.read(0,100)\n"
+                "termios.tcsetattr(0,termios.TCSANOW,old)\n"
+                "print('\\x1b[?1000l\\x1b[?1006l\\x1b[?1049l\\r\\nmouse='+data.hex(),flush=True)\n")
+            shell.send(b'python3 "$HOME/mouse-child.py"\r')
+            shell.expect(CLEAR_ROW + rb"mouse-ready")
+            shell.send(reports)
+            shell.expect(CLEAR_ROW + b"mouse=" + expected.hex().encode())
+        shell.exit()
+    print("ok: programs receive SGR mouse, raw legacy bytes, and alternate-screen wheel keys")
+
+
 def workspace_tabs(home, cwd):
     first_status = rb"\x1b\[4;1H\x1b\[0m\x1b\[2K +"
     first_narrow = "› 1 release n… ×".encode()
@@ -586,6 +611,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     workspace_session(home, first)
     workspace_tabs(home, first)
     palette_control(home, first)
+    mouse_program(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:

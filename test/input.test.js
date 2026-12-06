@@ -64,3 +64,12 @@ test('regular input retains UTF-8 and Alt-key sequences', (t) => {
     ['text', 'echo ', false], ['text', '界', false], ['text', '\x1b/', false],
   ]);
 });
+
+test('raw mouse callback receives all buttons, modifiers and releases without breaking selection callbacks', (t) => {
+  const reports = [];
+  const { events, write } = capture(t, { mouseEvent: (event) => { reports.push(event); return event.ctrl; } });
+  write('\x1b[<22;6;5M\x1b[<0;6;5m\x1b[<65;6;5M');
+  assert.deepEqual(reports[0], { button: 22, col: 6, row: 5, release: false, shift: true, alt: false, ctrl: true });
+  assert.equal(reports[1].release, true);
+  assert.deepEqual(events, [['mouse', 'end', 6, 5], ['wheel', 1, 6, 5]]);
+});
