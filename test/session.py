@@ -368,6 +368,31 @@ def mouse_program(home, cwd):
     print("ok: programs receive SGR mouse, raw legacy bytes, and alternate-screen wheel keys")
 
 
+def background_resize(home, cwd):
+    measured = home / "background-cols"
+    with Terminal(home, cwd, "--private", "--no-stats") as shell:
+        shell.expect(rb"Ready for input")
+        shell.send(b'while [[ ! -e $HOME/measure-cols ]]; do sleep 0.02; done; tput cols > "$HOME/background-cols"\r')
+        shell.expect(rb"Running command")
+        shell.send(b"\x1dn")
+        shell.expect_frame_updates(rb"Tabs \(2\)", rb"Ready for input")
+        shell.resize(20, 96)
+        shell.expect(rb"CmdOmen")
+        # The timer must resize the hidden PTY before it is activated again.
+        deadline = time.monotonic() + 0.4
+        while time.monotonic() < deadline:
+            shell.read(deadline - time.monotonic())
+        shell.send(b': > "$HOME/measure-cols"\r')
+        deadline = time.monotonic() + 3
+        while not measured.exists() and time.monotonic() < deadline:
+            shell.read(0.05)
+        assert measured.read_text().strip() == "71"
+        shell.send(b"\x1dq\x1b[B\r")
+        shell.expect(rb"\x1b\[\?1049l")
+        assert shell.wait_for_exit() == 0
+    print("ok: hidden tabs resize after 250 ms without activation")
+
+
 def workspace_tabs(home, cwd):
     first_status = rb"\x1b\[4;1H\x1b\[0m\x1b\[2K +"
     first_narrow = "› 1 release n… ×".encode()
@@ -618,6 +643,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     workspace_tabs(home, first)
     palette_control(home, first)
     mouse_program(home, first)
+    background_resize(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
