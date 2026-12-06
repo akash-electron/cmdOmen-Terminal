@@ -173,6 +173,19 @@ def private_session(home, here, history):
     print("ok: live metrics, suggestion keys, interrupt, exit code, and private history")
 
 
+def private_package_history(home, cwd):
+    for mode in ((), ("--plain",)):
+        with Terminal(home, cwd, "--private", "--no-stats", *mode, apple_terminal=True) as shell:
+            shell.expect(PROMPT)
+            shell.send(b"echo private-package-check\r")
+            shell.expect(rb"private-package-check")
+            shell.exit()
+        package_shell = BIN.parent.parent / "shell"
+        assert not (package_shell / ".zsh_history").exists()
+        assert not (package_shell / ".zsh_sessions").exists()
+    print("ok: private shells never write history or Apple Terminal sessions into the package")
+
+
 def regular_session(home, first, dotdir):
     with Terminal(home, first, "--plain", "--no-stats", dotdir=dotdir, apple_terminal=True) as shell:
         shell.expect(rb"fixture % ")
@@ -548,6 +561,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     (first / "release notes;2026").mkdir()
     (first / "README").touch()
     (home / "development").mkdir()
+    private_package_history(home, first)
     delete_shortcuts(home, first)
     workspace_scroll(home, first)
     editing_session(home, first)

@@ -1,4 +1,11 @@
 typeset -g _cmdomen_boot_dir=$ZDOTDIR
+# /etc/zshrc runs before our private .zshrc and Apple Terminal otherwise writes
+# session files into the package's temporary ZDOTDIR.
+export SHELL_SESSIONS_DISABLE=1
+if [[ $CMDOMEN_BOOT_PRIVATE == 1 ]]; then
+  unset HISTFILE
+  SAVEHIST=0
+fi
 typeset -g _cmdomen_private=$CMDOMEN_BOOT_PRIVATE _cmdomen_show_stats=$CMDOMEN_BOOT_STATS _cmdomen_tui=$CMDOMEN_BOOT_TUI
 typeset -g _cmdomen_user_has_zdotdir=$CMDOMEN_BOOT_HAS_ZDOTDIR _cmdomen_user_zdotdir=$CMDOMEN_BOOT_ZDOTDIR
 unset CMDOMEN_BOOT_PRIVATE CMDOMEN_BOOT_STATS CMDOMEN_BOOT_TUI CMDOMEN_BOOT_HAS_ZDOTDIR CMDOMEN_BOOT_ZDOTDIR
