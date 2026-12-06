@@ -80,6 +80,7 @@ Click **+ New tab** to open a zsh shell in the active tab's current folder. Each
 | **Ctrl+]**, then **1–9** | Jump to a numbered tab |
 | **Ctrl+]**, then **[** or **]** | Switch to the previous or next tab, wrapping at either end |
 | **Ctrl+]**, then **w** | Confirm closing the current tab when multiple tabs are open |
+| **Ctrl+]**, then **c** | Send Ctrl+] to the program, such as telnet or a serial console |
 | `exit` | Close the current tab; closing the last tab returns to your original shell |
 
 ## Copy, paste, and errors

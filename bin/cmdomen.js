@@ -18,6 +18,7 @@ In the workspace:
   Ctrl+] then n   Open a tab in the current directory
   Ctrl+] then 1–9 Jump to a tab; [ and ] switch to the previous or next tab
   Ctrl+] then w   Confirm closing the current tab when multiple tabs are open
+  Ctrl+] then c   Send Ctrl+] to the program (telnet, serial consoles)
   Wheel/trackpad  Scroll output inside the terminal pane
   Shift+PgUp/Dn   Scroll back or forward through terminal output
   Right arrow     Accept a suggestion without running it

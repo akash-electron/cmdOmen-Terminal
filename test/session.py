@@ -328,6 +328,21 @@ def palette_exit(home, cwd):
     print("ok: confirmed palette exit restores the host terminal")
 
 
+def palette_control(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats") as shell:
+        shell.expect(rb"Ready for input")
+        script = ("import os,tty,termios,select; old=termios.tcgetattr(0); tty.setraw(0); "
+                  "print('control-ready',flush=True); data=os.read(0,32); "
+                  "data+=os.read(0,32) if select.select([0],[],[],0.1)[0] else b''; "
+                  "termios.tcsetattr(0,termios.TCSANOW,old); print('control='+data.hex(),flush=True)")
+        shell.send(("python3 -c \"" + script + "\"\r").encode())
+        shell.expect(CLEAR_ROW + rb"control-ready")
+        shell.send(b"\x1dc")
+        shell.expect(CLEAR_ROW + rb"control=1d +\x1b\[")
+        shell.exit()
+    print("ok: palette c forwards exactly one Ctrl+] to the active program")
+
+
 def workspace_tabs(home, cwd):
     first_status = rb"\x1b\[4;1H\x1b\[0m\x1b\[2K +"
     first_narrow = "› 1 release n… ×".encode()
@@ -570,6 +585,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     regular_session(home, first, dotdir)
     workspace_session(home, first)
     workspace_tabs(home, first)
+    palette_control(home, first)
     palette_exit(home, first)
     for mode in ((), ("--plain",)):
         with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
