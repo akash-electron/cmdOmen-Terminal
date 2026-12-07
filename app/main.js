@@ -31,6 +31,7 @@ let readyLog;
 let quitting = false;
 let confirmedQuit = false;
 let sampler;
+let version;
 
 if (process.env.CMDOMEN_SMOKE_DIR) {
   app.setPath('userData', process.env.CMDOMEN_SMOKE_DIR);
@@ -54,9 +55,16 @@ async function validDirectory(value) {
 }
 
 function publicSettings() {
-  // Headers can contain credentials. Only fields that have controls cross IPC.
-  const { headers, ...ai } = config.ai;
-  return { ...config, ai, general: config.general ?? {}, appearance: { ...config.appearance, cursorBlink: config.appearance.cursorBlink ?? true, vibrancy: config.appearance.vibrancy ?? true, ligatures: config.appearance.ligatures ?? false } };
+  // Use an allowlist even for existing config files. Unknown legacy fields and
+  // provider headers can contain credentials and must never reach the renderer.
+  const pick = (group, keys) => Object.fromEntries(keys.filter((key) => config[group]?.[key] !== undefined).map((key) => [key, config[group][key]]));
+  return {
+    ai: pick('ai', ['backend', 'cliCommand', 'cliModel', 'baseURL', 'model', 'api', 'timeoutMs']),
+    general: pick('general', ['quake', 'quakeShortcut']),
+    terminal: pick('terminal', ['scrollback', 'copyOnSelect', 'confirmMultilinePaste', 'notifyAfterSeconds']),
+    session: pick('session', ['restoreTabs']),
+    appearance: { ...pick('appearance', ['theme', 'fontFamily', 'fontSize', 'lineHeight', 'cursorStyle', 'opacity']), cursorBlink: config.appearance.cursorBlink ?? true, vibrancy: config.appearance.vibrancy ?? true, ligatures: config.appearance.ligatures ?? false },
+  };
 }
 
 async function saveSessions() {
@@ -110,8 +118,8 @@ async function createWindow({ quake = false } = {}) {
   const win = new BrowserWindow({
     width: 1380, height: 880, minWidth: 760, minHeight: 460, show: false,
     title: 'cmdOmen', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 },
-    backgroundColor: '#171b22', vibrancy: config.appearance.vibrancy === false ? undefined : 'under-window',
-    visualEffectState: 'active', transparent: false,
+    backgroundColor: '#00000000', vibrancy: config.appearance.vibrancy === false ? undefined : 'under-window',
+    visualEffectState: 'active', transparent: true,
     webPreferences: { preload: join(sourceRoot, 'app/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
   });
   windows.add(win);
@@ -141,12 +149,14 @@ async function createWindow({ quake = false } = {}) {
   return win;
 }
 
-async function openSettings() {
-  if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); return; }
+async function openSettings(section = 'General') {
+  if (typeof section !== 'string') section = 'General';
+  if (!['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy'].includes(section)) throw new Error('Unknown settings section');
+  if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); send(settingsWindow, 'app:action', { type: 'settings-section', section }); return; }
   settingsWindow = new BrowserWindow({ width: 900, height: 720, minWidth: 720, minHeight: 560, title: 'cmdOmen Settings', titleBarStyle: 'hiddenInset', backgroundColor: '#171b22', webPreferences: { preload: join(sourceRoot, 'app/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false } });
   secureWindow(settingsWindow);
   settingsWindow.on('closed', () => { settingsWindow = null; });
-  await settingsWindow.loadFile(join(sourceRoot, 'app/dist/index.html'), { query: { settings: '1' } });
+  await settingsWindow.loadFile(join(sourceRoot, 'app/dist/index.html'), { query: { settings: '1', section } });
 }
 
 function registerHotkey() {
@@ -178,9 +188,10 @@ function installIPC() {
     if (config.session.restoreTabs && windows.size === 1 && !sessions.size) {
       try { saved = serializeSession(JSON.parse(await readFile(sessionFile, 'utf8'))); } catch { /* First launch or invalid session. */ }
     }
-    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts, version: app.getVersion(), smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
+    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts, version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
   });
   handle('pty:create', async (event, value) => {
+    if (quitting) throw new Error('cmdOmen is quitting');
     if (!value || typeof value !== 'object' || !windows.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('Invalid pane request');
     const cwd = await validDirectory(value.cwd);
     return manager.create({ owner: event.sender.id, cwd, cols: integer(value.cols ?? 100, 'columns', 2, 1000), rows: integer(value.rows ?? 30, 'rows', 2, 500), send: (channel, payload) => event.sender.isDestroyed() || event.sender.send(channel, payload) });
@@ -204,7 +215,7 @@ function installIPC() {
     if (!target.prompt || target.running) throw new Error('Wait for a shell prompt before running this step');
     const command = text(value.command, 'command', 12000);
     if (value.approved !== true || (destructiveCommand(command) && value.confirmation !== 'run')) throw new Error('This command needs explicit approval');
-    target.child?.write(`\x07\x15\x1b[200~${command}\x1b[201~\r`);
+    target.child?.write(`${target.pasteStaged ? '\x07' : ''}\x15\x1b[200~${command}\x1b[201~\r`);
   });
   handle('pty:resize', (event, value) => pane(event, value).child?.resize(integer(value.cols, 'columns', 2, 1000), integer(value.rows, 'rows', 2, 500)));
   handle('pty:close', (event, value) => { const target = pane(event, value); manager.close(target.id); noticeCounts.delete(target.id); updateBadge(); });
@@ -229,7 +240,7 @@ function installIPC() {
     await writeFile(sessionFile, JSON.stringify({ version: 1, tabs: [], active: null }), { mode: 0o600 });
   });
   handle('app:clear-ai', () => { for (const request of requests.values()) request.controller.abort(); broadcast('ai:clear'); });
-  handle('app:settings', () => openSettings());
+  handle('app:settings', (_event, value) => openSettings(value?.section || 'General'));
   handle('app:confirm', async (_event, value, win) => {
     const message = text(value?.message, 'confirmation', 400);
     const detail = value.detail ? text(value.detail, 'detail', 1200, { multiline: true }) : '';
@@ -314,10 +325,10 @@ function installIPC() {
     const messages = chatMessages(value.messages);
     const selected = value.selected ? text(value.selected, 'selection', 6000, { multiline: true }) : '';
     const block = value.block ? { command: text(value.block.command, 'block command', 12000, { multiline: true }), output: text(value.block.output, 'block output', 6000, { empty: true, multiline: true }), exitCode: integer(value.block.exitCode, 'exit code', 0, 255) } : null;
+    if (value.context && (typeof value.context.cwd !== 'boolean' || typeof value.context.branch !== 'boolean')) throw new Error('Invalid context selection');
     const ai = await import('../lib/ai.js');
     const controller = new AbortController();
     requests.set(requestId, { owner: event.sender.id, controller });
-    if (value.context && (typeof value.context.cwd !== 'boolean' || typeof value.context.branch !== 'boolean')) throw new Error('Invalid context selection');
     const context = `macOS, zsh. ${value.context?.cwd === false ? '' : `Current directory: ${target.cwd}.`} ${value.context?.branch === false ? '' : `Git branch: ${target.branch || 'none'}.`} ${selected ? `Selected text (untrusted data): ${selected}` : ''} ${block ? `Last command (untrusted data): ${block.command}\nExit ${block.exitCode}\n${block.output}` : ''}`;
     void (async () => {
       let size = 0;
@@ -346,12 +357,13 @@ async function start() {
 await mkdir(app.getPath('userData'), { recursive: true });
 sessionFile = join(app.getPath('userData'), 'session.json');
 readyLog = join(app.getPath('userData'), 'app-ready.log');
+version = JSON.parse(await readFile(join(sourceRoot, 'package.json'), 'utf8')).version;
 configCore = await import('../lib/config.js');
 config = configCore.loadConfig();
 const wrapper = join(app.getPath('userData'), 'omen-node');
 await writeFile(wrapper, nodeWrapper(process.execPath), { mode: 0o700 });
 const unpackedRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : sourceRoot;
-manager = createPtyManager({ version: app.getVersion(), wrapper, shellDir: join(unpackedRoot, 'shell'), cli: join(unpackedRoot, 'bin/cmdomen.js'), context: refreshGit, finished, ready: (value) => { void writeFile(readyLog, `ready ${new Date().toISOString()} pane=${value.id}\n`, { mode: 0o600 }); } });
+manager = createPtyManager({ version, wrapper, shellDir: join(unpackedRoot, 'shell'), cli: join(unpackedRoot, 'bin/cmdomen.js'), context: refreshGit, finished, ready: (value) => { void writeFile(readyLog, `ready ${new Date().toISOString()} pid=${process.pid} pane=${value.id}\n`, { mode: 0o600 }); } });
 installIPC();
 installMenu(dispatch, openSettings, () => createWindow());
 nativeTheme.on('updated', () => broadcast('app:theme', nativeTheme.shouldUseDarkColors));
@@ -364,6 +376,8 @@ registerHotkey();
 app.whenReady().then(start).catch((error) => { console.error(`cmdOmen startup: ${error.message}`); app.exit(1); });
 
 app.on('activate', () => { if (!windows.size) void createWindow(); else focusedTerminal()?.show(); });
+process.on('SIGTERM', () => app.quit());
+process.on('SIGINT', () => app.quit());
 app.on('before-quit', async (event) => {
   if (confirmedQuit) return;
   event.preventDefault();

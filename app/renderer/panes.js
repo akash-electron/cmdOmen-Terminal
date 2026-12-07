@@ -9,7 +9,8 @@ import { parseOsc } from '../protocol.js';
 import { terminalTheme } from './themes.js';
 import { attachBlocks } from './blocks.js';
 import { createFind } from './find.js';
-import { el, button, icon, showError, copy } from './dom.js';
+import { el, button, icon, showError, copy, dialogForm } from './dom.js';
+import { destructiveCommand } from './safety.js';
 
 export async function createPane(cwd, app) {
   const result = await window.omen.pty.create({ cwd });
@@ -29,6 +30,7 @@ export async function createPane(cwd, app) {
   const appearance = app.settings.appearance;
   const term = new Terminal({ allowProposedApi: true, fontFamily: appearance.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: appearance.fontSize, lineHeight: appearance.lineHeight, cursorStyle: appearance.cursorStyle, cursorBlink: appearance.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme), allowTransparency: true, screenReaderMode: true, macOptionIsMeta: true, minimumContrastRatio: 4.5, overviewRulerWidth: 8 });
   pane.term = term;
+  term.options.theme = terminalTheme(app.theme, appearance.opacity);
   pane.fitAddon = new FitAddon(); pane.search = new SearchAddon();
   term.loadAddon(pane.fitAddon); term.loadAddon(pane.search); term.loadAddon(new Unicode11Addon()); term.unicode.activeVersion = '11';
   const hover = el('div', 'link-hover'); hover.hidden = true; pane.host.append(hover);
@@ -50,13 +52,18 @@ export async function createPane(cwd, app) {
     }
     callback(links);
   } });
-  pane.blocks = attachBlocks(pane, { rerun: async (command) => { await app.insert(command); term.focus(); }, explain: (block) => app.explain(pane, block) });
+  pane.blocks = attachBlocks(pane, { rerun: async (command) => {
+    const warning = destructiveCommand(command);
+    const confirmation = warning ? await dialogForm('Review this command', '', { label: 'Type run to continue', confirm: 'Run', detail: `${warning}. ${command}` }) : '';
+    if (warning && confirmation !== 'run') return;
+    await window.omen.pty.runApproved({ id: pane.id, command, approved: true, confirmation }); term.focus();
+  }, explain: (block) => app.explain(pane, block) });
   pane.find = createFind(pane);
   term.parser.registerOscHandler(6977, (payload) => {
     const event = parseOsc(payload); if (!event) return true;
     if (event.type === 'path') { pane.cwd = event.value; pane.title.textContent = event.value.replace(app.home, '~'); app.contextChanged(pane); }
     if (event.type === 'branch') { pane.branch = event.value; pane.branchLabel.textContent = event.value ? `⑂ ${event.value}` : ''; }
-    if (event.type === 'prompt') { pane.prompt = event.value; if (event.value) { pane.running = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = 'Ready'; app.contextChanged(pane); } }
+    if (event.type === 'prompt') { pane.prompt = event.value; if (event.value) { pane.promptMarker?.dispose(); pane.promptMarker = term.registerMarker(0); pane.running = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = pane.exitCode ? `Exit ${pane.exitCode}` : 'Ready'; app.contextChanged(pane); } }
     if (event.type === 'cmd') { pane.command = event.value; pane.running = true; pane.prompt = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = 'Running'; pane.blocks.start(event.value); app.remember(pane, event.value); }
     if (event.type === 'exit') { pane.running = false; pane.exitCode = event.code; pane.blocks.finish(event.code, event.duration); pane.stateLabel.textContent = event.code ? `Exit ${event.code}` : 'Ready'; app.finished(pane, event); }
     if (event.type === 'hint') { pane.hint.hidden = !event.value; if (event.value) pane.hint.textContent = `${event.value.source}  ${event.value.index}/${event.value.total}  ⌥/`; pane.hint.title = event.value?.detail ?? ''; }
@@ -104,6 +111,7 @@ export async function createPane(cwd, app) {
   pane.applySettings = () => {
     const a = app.settings.appearance;
     Object.assign(term.options, { fontFamily: a.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: a.fontSize, lineHeight: a.lineHeight, cursorStyle: a.cursorStyle, cursorBlink: a.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme) });
+    term.options.theme = terminalTheme(app.theme, a.opacity);
     pane.terminalHost.style.fontVariantLigatures = a.ligatures ? 'common-ligatures contextual' : 'none';
     if (term.element && !!pane.ligatures !== !!a.ligatures) {
       pane.webgl?.dispose(); pane.webgl = null;

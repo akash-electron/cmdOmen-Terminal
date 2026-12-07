@@ -8,7 +8,7 @@ export function createSettings(boot) {
   const brand = el('div', 'settings-brand'); brand.append(icon('omen'), el('h1', '', 'Settings')); sidebar.append(brand);
   const body = el('main', 'settings-body'); root.append(sidebar, body);
   const status = el('p', 'settings-status'); status.setAttribute('role', 'status');
-  let section = 'General';
+  let section = new URLSearchParams(location.search).get('section') || 'General';
   function field(form, label, group, key, options = {}) {
     const wrapper = el('label', options.type === 'checkbox' ? 'toggle-field' : 'field');
     wrapper.append(el('span', '', label)); let input;
@@ -120,5 +120,6 @@ export function createSettings(boot) {
   sidebar.append(el('span', 'settings-version muted', `cmdOmen ${boot.version}`));
   window.omen.settings.onChange((next) => { config = next; applyTheme(getTheme(config.appearance.theme, boot.dark), config.appearance.opacity); });
   window.omen.app.onTheme((dark) => { boot.dark = dark; applyTheme(getTheme(config.appearance.theme, dark), config.appearance.opacity); });
+  window.omen.app.onAction((action) => { if (action.type === 'settings-section') render(action.section); });
   applyTheme(getTheme(config.appearance.theme, boot.dark)); render(section);
 }

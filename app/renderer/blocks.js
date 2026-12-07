@@ -6,17 +6,17 @@ export function beginBlock(blocks, command, marker, outputMarker) {
   return block;
 }
 
-export function finishBlock(blocks, code, duration, marker) {
+export function finishBlock(blocks, code, duration, marker, endColumn = 0) {
   const block = blocks.findLast((value) => value.running);
   if (!block) return null;
-  Object.assign(block, { exitCode: code, duration, endMarker: marker, running: false });
+  Object.assign(block, { exitCode: code, duration, endMarker: marker, endColumn, running: false });
   return block;
 }
 
 export function blockRange(block, length) {
   const start = block.outputMarker?.line ?? block.marker?.line;
   if (start === undefined || start < 0 || block.marker?.isDisposed) return null;
-  const end = block.endMarker?.line ?? length;
+  const end = block.endMarker ? block.endMarker.line + (block.endColumn > 0 ? 1 : 0) : length;
   return { start, end: Math.max(start, Math.min(length, end)) };
 }
 
@@ -32,7 +32,8 @@ export function readBlockOutput(term, block) {
   for (let i = range.start; i < range.end; i++) {
     const line = buffer.getLine(i);
     const next = buffer.getLine(i + 1);
-    output += (line?.translateToString(true) ?? '') + (next?.isWrapped ? '' : '\n');
+    const end = block.endMarker && i === block.endMarker.line && block.endColumn > 0 ? block.endColumn : undefined;
+    output += (line?.translateToString(true, 0, end) ?? '') + (next?.isWrapped ? '' : '\n');
   }
   return output.trimEnd();
 }
@@ -90,12 +91,13 @@ export function attachBlocks(pane, callbacks) {
     blocks,
     start(command) {
       if (term.buffer.active !== term.buffer.normal) return;
-      const block = beginBlock(blocks, command, term.registerMarker(-1) ?? term.registerMarker(0), term.registerMarker(0));
+      const block = beginBlock(blocks, command, pane.promptMarker ?? term.registerMarker(-1) ?? term.registerMarker(0), term.registerMarker(0));
+      pane.promptMarker = null;
       if (block.marker) decorate(block);
       while (blocks.length > 300) { const old = blocks.shift(); old.decoration?.dispose(); old.marker?.dispose(); old.outputMarker?.dispose(); old.endMarker?.dispose(); }
     },
     finish(code, duration) {
-      const block = finishBlock(blocks, code, duration, term.registerMarker(0));
+      const block = finishBlock(blocks, code, duration, term.registerMarker(0), term.buffer.active.cursorX);
       if (block) { block.decoration?.dispose(); if (!block.marker?.isDisposed) decorate(block); }
       return block;
     },

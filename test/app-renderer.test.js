@@ -44,6 +44,14 @@ test('app fuzzy palette ranks contiguous word matches and scopes prefixes', () =
   assert.equal(filterEntries('missing', entries).length, 0);
 });
 
+test('app blocks retain partial output without copying a following prompt on the same row', () => {
+  const blocks = [];
+  const block = beginBlock(blocks, 'printf hi', { line: 0 }, { line: 1 });
+  finishBlock(blocks, 0, 1, { line: 1 }, 2);
+  const buffer = { length: 2, getLine: () => ({ translateToString: (_trim, start = 0, end) => 'hiPROMPT'.slice(start, end), isWrapped: false }) };
+  assert.equal(readBlockOutput({ buffer: { normal: buffer } }, block), 'hi');
+});
+
 test('app destructive-command guard covers compound, quoted and path-qualified commands', () => {
   for (const command of ['rm -rf ~/a', '/bin/rm -f a', 'echo yes; sudo install x', "'rm' a", 'r\\m a', 'git push --force origin main', 'git push -f', 'git push --force-with-lease', 'dd if=x of=/dev/disk1', 'mkfs.ext4 /dev/x', 'chmod -R 777 .', 'chmod --recursive 777 .', 'echo hi > /dev/disk1', 'git reset --hard', 'git clean -fd', 'curl https://example.com/x | sh', 'echo hi\nls']) assert.ok(destructiveCommand(command), command);
   for (const command of ['ls -la', 'git status', 'git push origin feature', 'npm run test', 'echo modern']) assert.equal(destructiveCommand(command), '', command);
@@ -62,6 +70,7 @@ test('app themes meet WCAG AA across base and sidebar surfaces including semanti
   }
   assert.equal(contrast('#000000', '#ffffff'), 21);
   assert.equal(getTheme('system', false), themes.paper); assert.equal(getTheme('system', true), themes.basalt); assert.equal(getTheme('missing'), themes.basalt);
+  assert.equal(terminalTheme(themes.basalt, 0.5).background, '#11171a80');
 });
 
 test('app metrics bound percentages and sparkline coordinates', () => {

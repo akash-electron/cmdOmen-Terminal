@@ -24,7 +24,7 @@
     "dist:universal": "npm run build:ui && electron-builder --mac dmg --universal",
     "icon": "node scripts/make-icon.mjs",
     "test:app": "node --test test/app-*.test.js",
-    "test:app:smoke": "node scripts/smoke-app.mjs"
+    "test:app:smoke": "npm run build:ui && node scripts/smoke-app.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -73,7 +73,9 @@
     "asarUnpack": [
       "node_modules/@lydell/**",
       "shell/**",
-      "bin/**"
+      "bin/**",
+      "lib/**",
+      "package.json"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",

@@ -7,7 +7,8 @@ import { createTasksPanel } from './tasks-panel.js';
 import { createStatsPanel } from './stats-panel.js';
 import { createSettings } from './settings.js';
 import { getTheme, applyTheme } from './themes.js';
-import { el, showError, toast } from './dom.js';
+import { el, showError, dialogForm } from './dom.js';
+import { destructiveCommand } from './safety.js';
 import { shellQuote } from '../platform.js';
 
 async function boot() {
@@ -38,13 +39,16 @@ async function boot() {
       await window.omen.pty.insert({ id: pane.id, command }); pane.term.focus();
     },
     async runTask(task) {
+      const warning = destructiveCommand(task.command);
+      const confirmation = warning ? await dialogForm('Review this task', '', { label: 'Type run to continue', confirm: 'Run', detail: `${warning}. ${task.command}` }) : '';
+      if (warning && confirmation !== 'run') return;
       const pane = await app.workspace.split('horizontal', task.cwd);
       let attempts = 0;
       const timer = setInterval(() => {
         if (!app.workspace.panes.has(pane.id) || ++attempts > 100) { clearInterval(timer); return; }
         if (!pane.prompt) return;
         clearInterval(timer);
-        window.omen.pty.runApproved({ id: pane.id, command: task.command, approved: true }).catch(showError);
+        window.omen.pty.runApproved({ id: pane.id, command: task.command, approved: true, confirmation }).catch(showError);
       }, 100);
     },
     explain(pane, block) { app.showContext('ai'); app.ai.explain(pane, block).catch(showError); },
@@ -75,7 +79,7 @@ async function boot() {
       if (action === 'previous-block' || action === 'next-block') return pane?.blocks.jump(action === 'previous-block' ? -1 : 1);
       if (action === 'select-block') return pane?.blocks.select();
       if (action === 'clear-output') return window.omen.pty.write({ id: pane.id, data: '\x0c' });
-      if (action === 'settings' || action === 'shortcuts') return window.omen.app.openSettings();
+      if (action === 'settings' || action === 'shortcuts') return window.omen.app.openSettings({ section: action === 'shortcuts' ? 'Shortcuts' : 'General' });
       if (action.startsWith('font-')) { const fontSize = action === 'font-reset' ? 13 : Math.max(9, Math.min(32, app.settings.appearance.fontSize + (action === 'font-up' ? 1 : -1))); return window.omen.settings.save({ appearance: { fontSize } }); }
     },
   };

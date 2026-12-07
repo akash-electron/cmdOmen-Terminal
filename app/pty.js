@@ -26,6 +26,7 @@ export function createPtyManager(options) {
           if (event.type === 'cmd') { pane.command = event.value; pane.output = ''; pane.running = true; pane.prompt = false; }
           if (event.type === 'path') { pane.cwd = event.value; options.context?.(pane); }
           if (event.type === 'branch') pane.branch = event.value;
+          if (event.type === 'paste') pane.pasteStaged = event.value;
           if (event.type === 'exit') { pane.running = false; options.finished?.(pane, event); }
           if (event.type === 'prompt') {
             pane.prompt = event.value;
@@ -37,13 +38,14 @@ export function createPtyManager(options) {
           }
         });
         child.onData((data) => {
+          if (pane.closed) return;
           scan(data);
           if (pane.running) pane.output = (pane.output + data).slice(-8000);
           const sequence = pane.flow.issue(Buffer.byteLength(data));
           send('pty:data', { id, data, sequence });
         });
         child.onExit(({ exitCode, signal }) => {
-          send('pty:exit', { id, exitCode, signal });
+          if (!pane.closed) send('pty:exit', { id, exitCode, signal });
           panes.delete(id);
         });
       };
@@ -52,6 +54,7 @@ export function createPtyManager(options) {
     close(id) {
       const pane = panes.get(id);
       if (!pane) return;
+      pane.closed = true;
       panes.delete(id);
       try { pane.child?.kill(); } catch { /* The shell may already have exited. */ }
     },

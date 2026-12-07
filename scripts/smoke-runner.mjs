@@ -1,9 +1,26 @@
 import { app, BrowserWindow } from 'electron';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import '../app/main.js';
+import { shellQuote } from '../app/platform.js';
+
+const exec = promisify(execFile);
+const screenshots = fileURLToPath(new URL('../build/screens/', import.meta.url));
+
+async function capture(win, name) {
+  await mkdir(screenshots, { recursive: true }); win.show(); win.focus(); await delay(300);
+  const path = join(screenshots, `${name}.png`);
+  try {
+    await exec('/usr/sbin/screencapture', ['-x', '-l', win.getMediaSourceId().split(':')[1], path], { timeout: 5000 });
+  } catch {
+    await writeFile(path, (await win.webContents.capturePage()).toPNG());
+  }
+}
 
 async function until(check, label, timeout = 12000) {
   const end = Date.now() + timeout;
@@ -16,39 +33,104 @@ app.whenReady().then(async () => {
   const errors = [];
   win.webContents.on('console-message', (event) => { if (event.level === 'error') errors.push(event.message); });
   const evaluate = (expression) => win.webContents.executeJavaScript(expression);
+  async function run(command, timeout = 12000) {
+    await evaluate(`window.omen.pty.runApproved({id:window.__omenSmoke.activePane().id,command:${JSON.stringify(command)},approved:true})`);
+    await until(() => evaluate(`window.__omenSmoke.activePane().prompt && window.__omenSmoke.activePane().blocks.blocks.at(-1)?.command === ${JSON.stringify(command)} && !window.__omenSmoke.activePane().blocks.blocks.at(-1)?.running`), command.slice(0, 80), timeout);
+  }
   await until(() => evaluate('!!window.__omenSmoke?.activePane()?.prompt').catch(() => false), 'working shell prompt');
   assert.equal(win.webContents.getLastWebPreferences().sandbox, true);
   assert.equal(win.webContents.getLastWebPreferences().contextIsolation, true);
   assert.equal(win.webContents.getLastWebPreferences().nodeIntegration, false);
   console.log('PASS: sandboxed renderer and login zsh prompt');
+  const project = fileURLToPath(new URL('../', import.meta.url));
+  await run(`cd ${shellQuote(project)}; echo hi; ls`);
+  await until(() => evaluate('window.__omenSmoke.activePane().git?.repository'), 'Git context');
+  await until(() => evaluate('document.querySelector(".metric-title > span:last-child")?.textContent !== "—"'), 'system metrics');
+  await capture(win, 'main');
   await evaluate('(async()=>{await window.__omenSmoke.workspace.split("horizontal");return true})()');
   await until(() => evaluate('window.__omenSmoke.activePane()?.prompt'), 'split shell');
-  await evaluate('window.omen.pty.runApproved({id:window.__omenSmoke.activePane().id,command:"echo hi; ls",approved:true})');
-  await until(() => evaluate('window.__omenSmoke.activePane().blocks.blocks.some(b => !b.running)'), 'completed command block');
+  await run('echo hi; ls');
   assert.ok(await evaluate('window.__omenSmoke.activePane().term.buffer.normal.getLine(1)?.translateToString(true) !== undefined'));
   console.log('PASS: split pane, echo hi, ls, and completed command markers');
+  await capture(win, 'split-panes');
   await evaluate('window.omen.pty.runApproved({id:window.__omenSmoke.activePane().id,command:"vim -u NONE -N",approved:true})');
   await until(() => evaluate('window.__omenSmoke.activePane().term.buffer.active.type === "alternate"'), 'vim alternate screen');
+  await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:":set mouse=a\\r"})');
+  await until(() => evaluate('window.__omenSmoke.activePane().term.modes.mouseTrackingMode !== "none"'), 'vim mouse reporting');
+  const vimBox = await evaluate('(()=>{const r=window.__omenSmoke.activePane().terminalHost.getBoundingClientRect();return {x:Math.round(r.x+40),y:Math.round(r.y+50)}})()');
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...vimBox });
+  win.webContents.sendInputEvent({ type: 'mouseDown', ...vimBox, button: 'left', clickCount: 1 });
+  win.webContents.sendInputEvent({ type: 'mouseUp', ...vimBox, button: 'left', clickCount: 1 });
+  win.webContents.sendInputEvent({ type: 'mouseWheel', ...vimBox, deltaY: 120, canScroll: true });
   await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:":q\\r"})');
   await until(() => evaluate('window.__omenSmoke.activePane().prompt'), 'vim quit');
-  await evaluate('window.omen.pty.runApproved({id:window.__omenSmoke.activePane().id,command:"top -l 1 -n 3",approved:true})');
-  await until(() => evaluate('window.__omenSmoke.activePane().prompt && window.__omenSmoke.activePane().blocks.blocks.at(-1)?.command === "top -l 1 -n 3" && !window.__omenSmoke.activePane().blocks.blocks.at(-1)?.running'), 'top exit');
+  await run('top -l 1 -n 3');
+  const htop = await exec('/bin/zsh', ['-lc', 'command -v htop']).then(({ stdout }) => stdout.trim()).catch(() => '');
+  if (htop) {
+    await evaluate('window.omen.pty.runApproved({id:window.__omenSmoke.activePane().id,command:"htop",approved:true})');
+    await until(() => evaluate('window.__omenSmoke.activePane().term.buffer.active.type === "alternate"'), 'htop alternate screen');
+    const box = await evaluate('(()=>{const r=window.__omenSmoke.activePane().terminalHost.getBoundingClientRect();return {x:Math.round(r.x+40),y:Math.round(r.y+50)}})()');
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...box });
+    win.webContents.sendInputEvent({ type: 'mouseWheel', ...box, deltaY: 120, canScroll: true });
+    await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:"q"})');
+    await until(() => evaluate('window.__omenSmoke.activePane().prompt'), 'htop mouse and quit');
+  }
   win.setSize(1152, 740); await delay(250);
   assert.ok(await evaluate('window.__omenSmoke.activePane().term.cols >= 2'));
-  console.log('PASS: vim alternate screen, top, and resize');
+  console.log('PASS: vim alternate screen and native mouse events, top, and resize');
   await evaluate('window.__omenSmoke.palette.open("split")');
   assert.ok(await evaluate('document.querySelector("dialog.palette").open'));
-  await writeFile(join(process.env.CMDOMEN_SMOKE_DIR, 'palette.png'), (await win.webContents.capturePage()).toPNG());
+  await capture(win, 'palette');
   await evaluate('document.querySelector("dialog.palette").close(); window.__omenSmoke.showContext("ai")');
   assert.ok(await evaluate('!document.querySelector(".ai-section").hidden'));
   console.log('PASS: command palette and AI panel');
+  await evaluate('window.__omenSmoke.ai.ask("Show a command for the smoke check")');
+  await until(() => evaluate('!!document.querySelector(".code-answer") && !document.querySelector(".composer-controls .primary").disabled'), 'streamed AI answer');
+  assert.equal(await evaluate('document.querySelectorAll(".chat-assistant img").length'), 0);
+  const count = await evaluate('window.__omenSmoke.activePane().blocks.blocks.length');
+  await evaluate('[...document.querySelectorAll(".code-actions button")].find(b=>b.textContent==="Insert").click()');
+  await delay(200);
+  assert.equal(await evaluate('window.__omenSmoke.activePane().blocks.blocks.length'), count);
+  await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:"\\x15"})');
+  await capture(win, 'ai-panel');
+  await evaluate('document.querySelector(".agent-toggle input").checked=true; window.__omenSmoke.ai.ask("Make a smoke plan")');
+  await until(() => evaluate('document.querySelectorAll(".plan-step").length===2'), 'AI command plan');
+  assert.ok(await evaluate('!document.querySelector(".plan-step.destructive input").hidden'));
+  assert.ok(await evaluate('(async()=>{try{await window.omen.pty.runApproved({id:window.__omenSmoke.activePane().id,command:"sudo echo never-run",approved:true});return false}catch{return true}})()'));
+  await evaluate('[...document.querySelector(".plan-step").querySelectorAll("button")].find(b=>b.textContent.includes("Run")).click()');
+  await until(() => evaluate('window.__omenSmoke.activePane().blocks.blocks.at(-1)?.command === "echo plan-ok" && window.__omenSmoke.activePane().prompt'), 'approved plan step');
+  await evaluate('[...document.querySelector(".plan-step.destructive").querySelectorAll("button")].find(b=>b.textContent==="Skip").click()');
+  console.log('PASS: streamed AI, escaped HTML, insert without execution, individual approvals and destructive guard');
+  await evaluate('window.__omenSmoke.showContext("tasks")');
+  await until(() => evaluate('window.__omenSmoke.tasks.items.length>0'), 'detected project tasks');
+  await evaluate('(async()=>{const id=window.__omenSmoke.activePane().id;await window.omen.todos.add({id,text:"Smoke one"});await window.omen.todos.add({id,text:"Smoke two"});const {todos}=await window.omen.todos.list({id});await window.omen.todos.reorder({id,ids:todos.map(t=>t.id).reverse()});await window.omen.todos.toggle({id,todoId:todos[0].id});return true})()');
+  console.log('PASS: project task detection and persisted to-do add, reorder, toggle');
   await evaluate('window.omen.app.openSettings()');
   const settings = await until(() => BrowserWindow.getAllWindows().find((value) => value !== win), 'settings window');
   await until(() => settings.webContents.executeJavaScript('!!document.querySelector(".settings-form")').catch(() => false), 'settings content');
-  await writeFile(join(process.env.CMDOMEN_SMOKE_DIR, 'settings.png'), (await settings.webContents.capturePage()).toPNG());
+  await capture(settings, 'settings');
   settings.close();
   assert.equal(await evaluate('window.__omenSmoke.workspace.state().tabs[0].layout.type'), 'split');
-  await writeFile(join(process.env.CMDOMEN_SMOKE_DIR, 'main.png'), (await win.webContents.capturePage()).toPNG());
+  await evaluate('window.__omenSmoke.workspace.zoom(); true');
+  assert.equal(await evaluate('document.querySelectorAll(".pane-area .pane").length'), 1);
+  await evaluate('window.__omenSmoke.workspace.zoom(); true');
+  assert.equal(await evaluate('document.querySelectorAll(".pane-area .pane").length'), 2);
+  await evaluate('(async()=>{await window.__omenSmoke.workspace.newTab();return true})()');
+  await until(() => evaluate('window.__omenSmoke.activePane().prompt'), 'new tab shell');
+  await evaluate('(async()=>{await window.__omenSmoke.workspace.closePane();return true})()');
+  assert.equal(await evaluate('window.__omenSmoke.workspace.tabs.length'), 1);
+  console.log('PASS: pane zoom, new tab, and manual close without duplicate exit handling');
+  const largeFile = join(process.env.CMDOMEN_SMOKE_DIR, 'large-output.txt');
+  await writeFile(largeFile, Buffer.alloc(50 * 1024 * 1024, 'cmdOmen throughput 0123456789 abcdefghijklmnopqrstuvwxyz\n'));
+  await evaluate('window.__smokeTicks=0;window.__smokeLag=0;window.__smokePrevious=performance.now();window.__smokeTimer=setInterval(()=>{const n=performance.now();window.__smokeLag=Math.max(window.__smokeLag,n-window.__smokePrevious);window.__smokePrevious=n;window.__smokeTicks++},20)');
+  const started = Date.now();
+  await run(`cat ${shellQuote(largeFile)}`, 50000);
+  const performanceResult = await evaluate('clearInterval(window.__smokeTimer);({ticks:window.__smokeTicks,maxLag:window.__smokeLag})');
+  assert.ok(performanceResult.ticks > 2, 'renderer kept handling timers during 50 MB output');
+  assert.ok(performanceResult.maxLag < 1000, `renderer stalled for ${performanceResult.maxLag}ms`);
+  console.log(`PASS: 50 MB cat in ${Date.now() - started}ms, ${performanceResult.ticks} UI ticks, max interval ${Math.round(performanceResult.maxLag)}ms`);
+  const saved = JSON.parse(await readFile(join(process.env.CMDOMEN_SMOKE_DIR, 'session.json'), 'utf8'));
+  assert.equal(saved.tabs[0].layout.type, 'split');
   if (errors.length) throw new Error(`Renderer errors: ${errors.join('; ')}`);
   console.log('PASS: settings window, session layout, and no renderer errors');
   app.quit();

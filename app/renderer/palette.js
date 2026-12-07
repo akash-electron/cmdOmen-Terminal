@@ -40,7 +40,7 @@ export function createPalette(app) {
       ...app.recentForProject().map((command) => ({ type: 'recent', label: command, detail: 'Insert recent command', run: () => app.insert(command) })),
       ...Object.entries(themes).map(([id, theme]) => ({ type: 'theme', label: `Theme: ${theme.name}`, run: () => window.omen.settings.save({ appearance: { theme: id } }) })),
       { type: 'theme', label: 'Theme: System', run: () => window.omen.settings.save({ appearance: { theme: 'system' } }) },
-      ...['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy'].map((label) => ({ type: 'settings', label: `${label} settings`, run: () => window.omen.app.openSettings() })),
+      ...['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy'].map((label) => ({ type: 'settings', label: `${label} settings`, run: () => window.omen.app.openSettings({ section: label }) })),
     ];
   }
   function render() {

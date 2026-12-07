@@ -18,8 +18,9 @@ export function contrast(a, b) {
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-export function terminalTheme(theme) {
-  return { background: theme.bg, foreground: theme.text, cursor: theme.accent, cursorAccent: theme.bg, selectionBackground: `${theme.accent}44`, black: theme.bg, red: theme.red, green: theme.accent, yellow: theme.amber, blue: theme.name === 'Paper' ? '#275fa8' : '#94bfff', magenta: theme.name === 'Paper' ? '#824398' : '#c9acf0', cyan: theme.accent, white: theme.text, brightBlack: theme.muted, brightRed: theme.red, brightGreen: theme.accent, brightYellow: theme.amber, brightBlue: theme.name === 'Paper' ? '#275fa8' : '#94bfff', brightMagenta: theme.name === 'Paper' ? '#824398' : '#c9acf0', brightCyan: theme.accent, brightWhite: theme.text };
+export function terminalTheme(theme, opacity = 1) {
+  const background = opacity < 1 ? `${theme.bg}${Math.round(opacity * 255).toString(16).padStart(2, '0')}` : theme.bg;
+  return { background, foreground: theme.text, cursor: theme.accent, cursorAccent: theme.bg, selectionBackground: `${theme.accent}44`, black: theme.bg, red: theme.red, green: theme.accent, yellow: theme.amber, blue: theme.name === 'Paper' ? '#275fa8' : '#94bfff', magenta: theme.name === 'Paper' ? '#824398' : '#c9acf0', cyan: theme.accent, white: theme.text, brightBlack: theme.muted, brightRed: theme.red, brightGreen: theme.accent, brightYellow: theme.amber, brightBlue: theme.name === 'Paper' ? '#275fa8' : '#94bfff', brightMagenta: theme.name === 'Paper' ? '#824398' : '#c9acf0', brightCyan: theme.accent, brightWhite: theme.text };
 }
 
 export function applyTheme(theme, opacity = 1) {
