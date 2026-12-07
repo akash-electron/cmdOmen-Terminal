@@ -1061,6 +1061,33 @@ def paste_reading(home, cwd):
     print("ok: raw paste batches preserve UTF-8, blank lines, split end markers and trailing input")
 
 
+def paste_identity(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats", "--plain") as shell:
+        shell.expect(PROMPT)
+        install_edit_probe(shell, home)
+        shell.command(b"bindkey -e")
+        for key in (b"\x7f", b"\x1b[127;9u", b"\x15", b"\x17", b"\x1b[3~"):
+            shell.send(b"\x1b[200~first\npaste\x1b[201~\x1b[200~second\npaste\x1b[201~")
+            assert edit_state(shell, home)["chips"] == 2
+            shell.send(b"\x1b[1;9D" + (b"" if key == b"\x1b[3~" else RIGHT) + key)
+            state = edit_state(shell, home)
+            assert state["buffer"] == "[2 lines pasted] #2" and state["chips"] == 1, (key, state)
+            shell.send(b"\r")
+            state = edit_state(shell, home)
+            assert state["buffer"] == "second\npaste", (key, state)
+            shell.send(b"\x1b[1;9C\x1b[127;9u")
+        shell.send(b"\x1b[200~first\npaste\x1b[201~\x1b[200~second\npaste\x1b[201~")
+        shell.send(b"\x1b[1;9D\x06X")
+        shell.expect(rb"Paste discarded")
+        state = edit_state(shell, home)
+        assert state["buffer"] == "X[2 lines pasted] #2" and state["chips"] == 1, state
+        shell.send(b"\r")
+        assert edit_state(shell, home)["buffer"] == "Xsecond\npaste"
+        shell.send(b"\x1b[127;9u")
+        shell.exit()
+    print("ok: deleting or breaking a chip preserves a same-sized neighbour's exact paste text")
+
+
 with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     root = Path(folder).resolve()
     home, first, second, dotdir = (root / name for name in ("home", "first", "second", "dot dir"))
@@ -1091,6 +1118,7 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
         (paste_chips, (home, first)),
         (paste_options, (home, first)),
         (paste_reading, (home, first)),
+        (paste_identity, (home, first)),
         (private_package_history, (home, first)),
         (delete_shortcuts, (home, first)),
         (workspace_scroll, (home, first)),

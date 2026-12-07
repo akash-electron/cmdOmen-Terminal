@@ -191,6 +191,26 @@ _cmdomen_remove_span() {
   return 0
 }
 
+_cmdomen_delete_range() {
+  _cmdomen_sync_pastes
+  local token
+  local -i start=$1 end=$2 chip_start chip_end
+  (( end > start )) || return 0
+  for token in "${(@k)_cmdomen_pastes}"; do
+    chip_start=$_cmdomen_paste_starts[$token]
+    chip_end=$(( chip_start + ${#token} ))
+    if (( start < chip_end && end > chip_start )); then
+      (( chip_start < start )) && start=$chip_start
+      (( chip_end > end )) && end=$chip_end
+      unset "_cmdomen_pastes[$token]" "_cmdomen_paste_starts[$token]" "_cmdomen_paste_counts[$token]"
+    fi
+  done
+  _cmdomen_remove_span "$start" "$end" 1
+  _cmdomen_paste_buffer=$BUFFER
+  _cmdomen_report_paste
+  return 0
+}
+
 # Reconcile even edits made by user/plugin widgets. A diff identifies which
 # original chip characters survived, so a broken chip loses all its remnants
 # without deleting newly typed text or reviving the hidden paste.
@@ -288,8 +308,7 @@ _cmdomen_backward_delete() {
   local token
   for token in "${(@k)_cmdomen_pastes}"; do
     if (( CURSOR == _cmdomen_paste_starts[$token] + ${#token} )); then
-      _cmdomen_remove_span "$_cmdomen_paste_starts[$token]" "$CURSOR"
-      _cmdomen_sync_pastes
+      _cmdomen_delete_range "$_cmdomen_paste_starts[$token]" "$CURSOR"
       return 0
     fi
   done
@@ -302,8 +321,7 @@ _cmdomen_forward_delete() {
   local token
   for token in "${(@k)_cmdomen_pastes}"; do
     if (( CURSOR == _cmdomen_paste_starts[$token] )); then
-      _cmdomen_remove_span "$CURSOR" "$(( CURSOR + ${#token} ))"
-      _cmdomen_sync_pastes
+      _cmdomen_delete_range "$CURSOR" "$(( CURSOR + ${#token} ))"
       return 0
     fi
   done
@@ -312,9 +330,27 @@ _cmdomen_forward_delete() {
 }
 
 _cmdomen_edit_widget() {
-  local original="_cmdomen_original_$WIDGET"
+  local widget=$WIDGET original="_cmdomen_original_$WIDGET" before
+  local -i before_cursor removed start end
   _cmdomen_sync_pastes
+  before=$BUFFER before_cursor=$CURSOR
   zle "$original" -- "$@"
+  removed=$(( ${#before} - ${#BUFFER} ))
+  if (( ${#_cmdomen_pastes} && removed > 0 )); then
+    case $widget in
+      backward-kill-word|backward-kill-line) end=$before_cursor; start=$(( end - removed )) ;;
+      kill-word|kill-line) start=$before_cursor; end=$(( start + removed )) ;;
+      kill-whole-line) start=$CURSOR; end=$(( start + removed )) ;;
+      *) start=-1 ;;
+    esac
+    # Identical chip label prefixes make a generic diff ambiguous. For native
+    # kills, preserve the exact deleted range and the identities of neighbours.
+    if (( start >= 0 )) && [[ $BUFFER == "${before:0:$start}${before:$end}" ]]; then
+      BUFFER=$before CURSOR=$before_cursor
+      _cmdomen_delete_range "$start" "$end"
+      return 0
+    fi
+  fi
   _cmdomen_sync_pastes
 }
 
@@ -351,8 +387,6 @@ _cmdomen_bracketed_paste() {
   local pasted=$REPLY
   [[ -n $REPLY2 ]] && zle -U "$REPLY2"
   pasted=${pasted//$'\r\n'/$'\n'}
-  # ZLE's tty can swap CR/LF in bytes queued before read -k enters raw mode.
-  pasted=${pasted//$'\n\r'/$'\n'}
   pasted=${pasted//$'\r'/$'\n'}
   _cmdomen_sync_pastes
   if [[ $pasted != *$'\n'* || ${CMDOMEN_PASTE_REVIEW-} == 0 ]]; then
@@ -517,8 +551,8 @@ _cmdomen_clear_output() {
 
 _cmdomen_input_start() { CURSOR=0; }
 _cmdomen_input_end() { CURSOR=${#BUFFER}; }
-_cmdomen_delete_before() { _cmdomen_sync_pastes; LBUFFER=''; _cmdomen_sync_pastes; }
-_cmdomen_delete_after() { _cmdomen_sync_pastes; RBUFFER=''; _cmdomen_sync_pastes; }
+_cmdomen_delete_before() { _cmdomen_delete_range 0 "$CURSOR"; }
+_cmdomen_delete_after() { _cmdomen_delete_range "$CURSOR" "${#BUFFER}"; }
 _cmdomen_insert_newline() { _cmdomen_sync_pastes; LBUFFER+=$'\n'; _cmdomen_sync_pastes; }
 
 # Prompt escapes are not cells. Strip nonprinting groups before expansion, then
