@@ -1,4 +1,5 @@
 import { el, button, icon, showError } from './dom.js';
+import { reorderWithMotion, collapseRow } from './motion.js';
 
 export function createTasksPanel(app, root) {
   const heading = el('div', 'section-heading'); heading.append(icon('tasks'), el('h2', '', 'Project tasks'), button('Refresh tasks', () => refresh(true), { glyph: 'arrow', className: 'icon-button' }));
@@ -10,28 +11,63 @@ export function createTasksPanel(app, root) {
   form.append(input, button('Add to-do', async () => { const pane = app.activePane(); if (!pane || !input.value.trim()) return; await window.omen.todos.add({ id: pane.id, text: input.value.trim() }); input.value = ''; await refreshTodos(pane.id); }, { glyph: 'plus', className: 'icon-button' }));
   form.addEventListener('submit', (event) => { event.preventDefault(); form.querySelector('button').click(); });
   root.append(heading, tasksRoot, todoHeading, todoRoot, form);
-  let items = [], todos = [], directory = '', generation = 0, rootPath = '';
+  let items = [], todos = [], directory = '', generation = 0, rootPath = '', todoRootPath = '';
+  const todoRows = new Map(), collapsedSources = new Set();
+  let todoGeneration = 0, draggedTodo = null;
   async function reorder(from, to, paneId) {
     const ordered = [...todos]; const [item] = ordered.splice(from, 1); ordered.splice(to, 0, item);
     await window.omen.todos.reorder({ id: paneId, ids: ordered.map((todo) => todo.id) }); await refreshTodos(paneId);
   }
   async function refreshTodos(paneId) {
+    const token = ++todoGeneration;
     const result = await window.omen.todos.list({ id: paneId });
-    if (app.activePane()?.id !== paneId) return;
-    todos = result.todos; todoRoot.replaceChildren();
-    if (!todos.length) todoRoot.append(el('p', 'empty', 'Keep the next small thing here.'));
-    todos.forEach((todo, index) => {
-      const row = el('div', `todo-row${todo.done ? ' done' : ''}`); row.draggable = true;
-      const check = el('input'); check.type = 'checkbox'; check.checked = todo.done; check.setAttribute('aria-label', `Complete ${todo.text}`);
-      check.addEventListener('change', async () => { try { await window.omen.todos.toggle({ id: paneId, todoId: todo.id }); await refreshTodos(paneId); } catch (error) { showError(error); } });
-      const label = el('span', 'todo-text', todo.text); label.tabIndex = 0; label.title = 'Option+Up/Down to reorder';
-      label.addEventListener('keydown', (event) => { if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); reorder(index, Math.max(0, Math.min(todos.length - 1, index + (event.key === 'ArrowUp' ? -1 : 1))), paneId).catch(showError); } });
-      row.append(check, label, button('Move to-do up', () => reorder(index, Math.max(0, index - 1), paneId), { glyph: 'down', className: 'icon-button up todo-move' }), button('Delete to-do', async () => { await window.omen.todos.remove({ id: paneId, todoId: todo.id }); await refreshTodos(paneId); }, { glyph: 'close', className: 'icon-button' }));
-      row.addEventListener('dragstart', (event) => event.dataTransfer.setData('application/cmdomen-todo', String(index)));
-      row.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('application/cmdomen-todo')) event.preventDefault(); });
-      row.addEventListener('drop', (event) => { event.preventDefault(); const value = event.dataTransfer.getData('application/cmdomen-todo'); if (/^\d+$/.test(value) && Number(value) < todos.length) reorder(Number(value), index, paneId).catch(showError); });
-      todoRoot.append(row);
-    });
+    if (token !== todoGeneration || app.activePane()?.id !== paneId) return;
+    if (todoRootPath !== result.root) { todoRoot.replaceChildren(); todoRows.clear(); todoRootPath = result.root; }
+    todos = result.todos;
+    todoRoot.querySelector('.empty')?.remove();
+    for (const [id, row] of todoRows) if (!todos.some((todo) => todo.id === id)) { todoRows.delete(id); void collapseRow(row); }
+    reorderWithMotion(todoRoot, () => todos.forEach((todo, index) => {
+      let row = todoRows.get(todo.id);
+      if (!row) {
+        row = el('div', 'todo-row'); row.draggable = true; row.dataset.todo = todo.id; todoRows.set(todo.id, row);
+        const checkLabel = el('label', 'todo-check');
+        const check = el('input'); check.type = 'checkbox'; const mark = icon('check'); checkLabel.append(check, mark);
+        check.addEventListener('change', async () => {
+          check.disabled = true; row.classList.toggle('done', check.checked);
+          try { await window.omen.todos.toggle({ id: row.paneId, todoId: todo.id }); await refreshTodos(row.paneId); }
+          catch (error) { row.classList.toggle('done', !check.checked); check.checked = !check.checked; showError(error); }
+          finally { check.disabled = false; }
+        });
+        const label = el('span', 'todo-text'); label.tabIndex = 0; label.title = 'Option+Up/Down to reorder';
+        const move = (delta) => { const from = todos.findIndex((item) => item.id === todo.id); return reorder(from, Math.max(0, Math.min(todos.length - 1, from + delta)), row.paneId); };
+        label.addEventListener('keydown', (event) => { if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1).catch(showError); } });
+        row.append(checkLabel, label, button('Move to-do up', () => move(-1), { glyph: 'down', className: 'icon-button up todo-move' }), button('Delete to-do', async () => {
+          const paneId = row.paneId; row.inert = true;
+          try { await window.omen.todos.remove({ id: paneId, todoId: todo.id }); todoRows.delete(todo.id); await collapseRow(row); await refreshTodos(paneId); }
+          catch (error) { row.inert = false; throw error; }
+        }, { glyph: 'close', className: 'icon-button' }));
+        row.addEventListener('dragstart', (event) => { draggedTodo = todo.id; event.dataTransfer.setData('application/cmdomen-todo', todo.id); event.dataTransfer.effectAllowed = 'move'; row.classList.add('dragging'); });
+        row.addEventListener('dragend', () => { draggedTodo = null; row.classList.remove('dragging'); void refreshTodos(row.paneId); });
+        row.addEventListener('dragover', (event) => {
+          if (!draggedTodo || draggedTodo === todo.id || !event.dataTransfer.types.includes('application/cmdomen-todo')) return;
+          event.preventDefault(); const moving = todoRows.get(draggedTodo); if (!moving) return;
+          const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+          reorderWithMotion(todoRoot, () => todoRoot.insertBefore(moving, after ? row.nextSibling : row), '.todo-row');
+        });
+        row.addEventListener('drop', (event) => {
+          event.preventDefault();
+          if (!todos.some((item) => item.id === event.dataTransfer.getData('application/cmdomen-todo'))) return;
+          const ids = [...todoRoot.querySelectorAll('.todo-row')].map((node) => node.dataset.todo).filter((id) => todoRows.has(id));
+          window.omen.todos.reorder({ id: row.paneId, ids }).then(() => refreshTodos(row.paneId)).catch(showError);
+        });
+      }
+      row.paneId = paneId; row.classList.toggle('done', todo.done);
+      const check = row.querySelector('input'); check.checked = todo.done; check.setAttribute('aria-label', `Complete ${todo.text}`);
+      row.querySelector('.todo-text').textContent = todo.text;
+      row.querySelector('.todo-move').disabled = index === 0;
+      const current = todoRoot.children[index]; if (current !== row) todoRoot.insertBefore(row, current || null);
+    }), '.todo-row');
+    if (!todos.length) todoRoot.append(el('p', 'empty', 'Keep your next step here. Add a to-do below.'));
   }
   async function refresh(force = false) {
     const pane = app.activePane(); if (!pane) return;
@@ -43,10 +79,15 @@ export function createTasksPanel(app, root) {
       tasksRoot.replaceChildren();
       if (!items.length) tasksRoot.append(el('p', 'empty', 'Add a package script, Makefile, or recipe to see it here.'));
       for (const source of [...new Set(items.map((task) => task.source))]) {
-        const group = el('div', 'task-group'); group.append(el('h3', 'task-source', source));
+        const group = el('div', 'task-group'); group.classList.toggle('collapsed', collapsedSources.has(source));
+        const toggle = button(source, () => {
+          const collapsed = group.classList.toggle('collapsed'); toggle.setAttribute('aria-expanded', String(!collapsed)); body.inert = collapsed;
+          if (collapsed) collapsedSources.add(source); else collapsedSources.delete(source);
+        }, { glyph: 'down', className: 'task-source' }); toggle.setAttribute('aria-expanded', String(!collapsedSources.has(source)));
+        const body = el('div', 'task-group-body'), inner = el('div', 'task-group-inner'); body.id = `tasks-${source}`; body.inert = collapsedSources.has(source); toggle.setAttribute('aria-controls', body.id); body.append(inner); group.append(toggle, body);
         for (const task of items.filter((task) => task.source === source)) {
           const row = el('div', 'task-row'); const name = el('div', 'task-name'); name.append(el('span', '', task.name), el('code', '', task.command));
-          row.append(name, button('Run task', () => app.runTask(task), { glyph: 'play', className: 'icon-button', title: `Run ${task.name} in a new split` }), button('Insert task', () => app.insert(task.command), { glyph: 'arrow', className: 'icon-button' })); group.append(row);
+          row.append(name, button('Run task', () => app.runTask(task), { glyph: 'play', className: 'icon-button', title: `Run ${task.name} in a new split` }), button('Insert task', () => app.insert(task.command), { glyph: 'arrow', className: 'icon-button', title: `Insert ${task.name} for review` })); inner.append(row);
         }
         tasksRoot.append(group);
       }

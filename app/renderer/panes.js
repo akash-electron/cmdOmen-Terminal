@@ -11,10 +11,13 @@ import { attachBlocks } from './blocks.js';
 import { createFind } from './find.js';
 import { el, button, icon, showError, copy, dialogForm } from './dom.js';
 import { destructiveCommand } from './safety.js';
+import { terminalKeyHandler, copySelection } from './editing.js';
+import { cellAt, clickToMove } from './click-to-move.js';
+import { setVisible } from './motion.js';
 
 export async function createPane(cwd, app) {
   const result = await window.omen.pty.create({ cwd });
-  const pane = { ...result, prompt: false, running: false, branch: '', command: '', pasteLines: 0, disposables: [], git: null };
+  const pane = { ...result, prompt: false, running: false, branch: '', command: '', disposables: [], git: null };
   pane.element = el('section', 'pane'); pane.element.dataset.pane = pane.id; pane.element.setAttribute('aria-label', `Terminal in ${cwd}`);
   const header = el('header', 'pane-header');
   pane.title = el('span', 'pane-path', cwd.replace(app.home, '~'));
@@ -24,7 +27,7 @@ export async function createPane(cwd, app) {
   pane.terminalHost = el('div', 'terminal'); pane.host.append(pane.terminalHost);
   const footer = el('footer', 'pane-footer'); pane.hint = el('span', 'hint-pill'); pane.hint.hidden = true;
   pane.branchLabel = el('span', 'muted'); footer.append(pane.hint, pane.branchLabel);
-  pane.paste = el('div', 'paste-banner'); pane.paste.hidden = true;
+  pane.paste = el('div', 'paste-chip'); pane.paste.hidden = true; pane.paste.setAttribute('role', 'status');
   pane.shimmer = el('div', 'ai-shimmer', 'Asking AI…'); pane.shimmer.hidden = true;
   pane.element.append(header, pane.host, pane.paste, pane.shimmer, footer);
   const appearance = app.settings.appearance;
@@ -67,20 +70,38 @@ export async function createPane(cwd, app) {
     if (event.type === 'cmd') { pane.command = event.value; pane.running = true; pane.prompt = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = 'Running'; pane.blocks.start(event.value); app.remember(pane, event.value); }
     if (event.type === 'exit') { pane.running = false; pane.exitCode = event.code; pane.blocks.finish(event.code, event.duration); pane.stateLabel.textContent = event.code ? `Exit ${event.code}` : 'Ready'; app.finished(pane, event); }
     if (event.type === 'hint') { pane.hint.hidden = !event.value; if (event.value) pane.hint.textContent = `${event.value.source}  ${event.value.index}/${event.value.total}  ⌥/`; pane.hint.title = event.value?.detail ?? ''; }
-    if (event.type === 'paste') { pane.paste.hidden = !event.value; pane.paste.textContent = `${pane.pasteLines || 'Multiple'} lines staged · Enter to review · Ctrl+G discard`; }
+    if (event.type === 'paste') {
+      if (event.value) pane.paste.textContent = `▤ ${event.lines ?? 'Multiple'} lines pasted · ↵ review · ⌫ remove · ⌃G discard`;
+      setVisible(pane.paste, event.value);
+    }
     if (event.type === 'ai') { pane.shimmer.hidden = false; }
     if (event.type === 'clear') { pane.blocks.clear(); term.clear(); }
     app.renderTabs();
     return true;
   });
   pane.disposables.push(term.onData((data) => { window.omen.pty.write({ id: pane.id, data }).catch(showError); }));
-  pane.disposables.push(term.onSelectionChange(() => { if (app.settings.terminal.copyOnSelect && term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(showError); }));
-  term.attachCustomKeyEventHandler((event) => {
-    if (event.metaKey && ['t', 'w', 'd', 'b', 'f', 'k', 'p', 'i', ',', '=', '-', '0', 'ArrowUp', 'ArrowDown'].includes(event.key)) return false;
-    if (event.metaKey && event.key === 'c' && term.hasSelection()) { if (event.type === 'keydown') copy(term.getSelection()).catch(showError); return false; }
-    return true;
+  pane.disposables.push(term.onSelectionChange(() => copySelection(term, app.settings.terminal.copyOnSelect, (value) => navigator.clipboard.writeText(value)).catch(showError)));
+  term.attachCustomKeyEventHandler(terminalKeyHandler(pane, {
+    write: (data) => window.omen.pty.write({ id: pane.id, data }).catch(showError),
+    copy: (value) => copy(value).catch(showError),
+  }));
+  let clickStart;
+  const point = (event) => ({ x: event.clientX, y: event.clientY, time: event.timeStamp, button: event.button, metaKey: event.metaKey, altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey });
+  pane.terminalHost.addEventListener('mousedown', (event) => { clickStart = point(event); });
+  pane.terminalHost.addEventListener('mouseup', (event) => {
+    const start = clickStart; clickStart = null;
+    const buffer = term.buffer.active, marker = pane.promptMarker;
+    if (!pane.prompt || buffer.type !== 'normal' || !marker || marker.isDisposed || term.hasSelection()) return;
+    const screen = pane.terminalHost.querySelector('.xterm-screen'); if (!screen) return;
+    const rect = screen.getBoundingClientRect();
+    const dimensions = term._core?._renderService?.dimensions?.css?.cell;
+    const rows = pane.terminalHost.querySelector('.xterm-rows')?.getBoundingClientRect();
+    const cell = cellAt({ x: event.clientX, y: event.clientY, left: rect.left, top: rect.top, cellWidth: dimensions?.width || (rows?.width || rect.width) / term.cols, cellHeight: dimensions?.height || (rows?.height || rect.height) / term.rows, cols: term.cols, rows: term.rows, viewportY: buffer.viewportY });
+    let lastInputRow = buffer.baseY + buffer.cursorY;
+    for (let row = lastInputRow + 1; row < buffer.length; row++) if (buffer.getLine(row)?.translateToString(true).trim()) lastInputRow = row;
+    const data = clickToMove({ start, end: point(event), cell, promptRow: marker.line, lastInputRow, prompt: pane.prompt, normal: buffer.type === 'normal', selection: term.hasSelection() });
+    if (data) window.omen.pty.write({ id: pane.id, data }).catch(showError);
   });
-  pane.terminalHost.addEventListener('paste', (event) => { const data = event.clipboardData?.getData('text/plain') ?? ''; pane.pasteLines = data.replace(/\r\n?/g, '\n').split('\n').length; }, true);
   pane.element.addEventListener('pointerdown', () => app.focusPane(pane.id));
   pane.mount = (container) => {
     container.append(pane.element);
@@ -98,13 +119,15 @@ export async function createPane(cwd, app) {
     pane.scheduleFit();
   };
   pane.scheduleFit = () => {
+    if (app.layoutChanging) return;
     cancelAnimationFrame(pane.fitFrame);
     pane.fitFrame = requestAnimationFrame(() => {
       if (!pane.element.isConnected || !pane.element.getBoundingClientRect().width || !term.element) return;
       try {
         pane.fitAddon.fit();
         pane.host.style.setProperty('--term-width', `${pane.terminalHost.clientWidth - 24}px`);
-        window.omen.pty.resize({ id: pane.id, cols: term.cols, rows: term.rows }).catch(showError);
+        const size = `${term.cols}x${term.rows}`;
+        if (pane.lastSize !== size) { pane.lastSize = size; window.omen.pty.resize({ id: pane.id, cols: term.cols, rows: term.rows }).catch(showError); }
       } catch { /* A hidden tab is fit when it becomes visible. */ }
     });
   };

@@ -6,12 +6,12 @@ export function nodeWrapper(execPath) {
   return `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${shellQuote(execPath)} "$@"\n`;
 }
 
-export function shellEnvironment(env, { shellDir, cli, wrapper, version }) {
+export function shellEnvironment(env, { shellDir, cli, wrapper, version, pasteReview = true }) {
   const result = {
     ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'cmdOmen', TERM_PROGRAM_VERSION: version,
     LANG: env.LANG || 'en_US.UTF-8', CMDOMEN_SESSION: '1', CMDOMEN_BOOT_TUI: '1', CMDOMEN_BOOT_PRIVATE: '0', CMDOMEN_BOOT_STATS: '0',
     CMDOMEN_BOOT_ZDOTDIR: env.ZDOTDIR ?? '', CMDOMEN_BOOT_HAS_ZDOTDIR: Object.hasOwn(env, 'ZDOTDIR') ? '1' : '0',
-    ZDOTDIR: shellDir, CMDOMEN_CLI: cli, CMDOMEN_NODE: wrapper,
+    ZDOTDIR: shellDir, CMDOMEN_CLI: cli, CMDOMEN_NODE: wrapper, CMDOMEN_PASTE_REVIEW: pasteReview ? '1' : '0',
   };
   delete result.ELECTRON_RUN_AS_NODE;
   if (env.TERM_PROGRAM === 'Apple_Terminal') result.SHELL_SESSIONS_DISABLE = '1';

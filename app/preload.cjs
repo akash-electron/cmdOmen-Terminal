@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('omen', {
   app: {
     boot: invoke('app:boot'), saveSession: invoke('app:session'), clearSession: invoke('app:clear-session'), clearAI: invoke('app:clear-ai'),
     openSettings: invoke('app:settings'), openLink: invoke('app:link'), openPath: invoke('app:path'), saveImage: invoke('app:image'),
+    titlebarDoubleClick: invoke('app:titlebar-double-click'),
     confirm: invoke('app:confirm'), onAction: on('app:action'), onTheme: on('app:theme'), onClearAI: on('ai:clear'),
   },
 });

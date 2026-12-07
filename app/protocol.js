@@ -18,6 +18,7 @@ export function parseOsc(payload) {
   const type = payload.slice(0, equals);
   const value = payload.slice(equals + 1);
   if (['prompt', 'paste'].includes(type) && ['on', 'off'].includes(value)) return { type, value: value === 'on' };
+  if (type === 'paste' && /^on\|[1-9]\d{0,5}$/.test(value)) return { type, value: true, lines: Number(value.slice(3)) };
   if (type === 'clear' && value === 'output') return { type, value };
   if (type === 'cwd' && value.length <= 120) return { type, value };
   if (type === 'path' && value.startsWith('/') && value.length <= 4096) return { type, value };

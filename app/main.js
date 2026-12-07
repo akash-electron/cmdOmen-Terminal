@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Notification, nativeTheme, globalShortcut, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, Notification, nativeTheme, globalShortcut, screen, systemPreferences } from 'electron';
 import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -14,6 +14,7 @@ import { text, integer, paneId, webURL, settingsPatch, chatMessages } from './va
 import { installMenu, shortcuts } from './menus.js';
 import { destructiveCommand } from './renderer/safety.js';
 import { createSampler } from '../lib/metrics.js';
+import { titlebarAction } from './renderer/titlebar.js';
 
 const exec = promisify(execFile);
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -117,7 +118,7 @@ function secureWindow(win) {
 async function createWindow({ quake = false } = {}) {
   const win = new BrowserWindow({
     width: 1380, height: 880, minWidth: 760, minHeight: 460, show: false,
-    title: 'cmdOmen', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 19 },
+    title: 'cmdOmen', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 15 },
     backgroundColor: '#00000000', vibrancy: config.appearance.vibrancy === false ? undefined : 'under-window',
     visualEffectState: 'active', transparent: true,
     webPreferences: { preload: join(sourceRoot, 'app/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
@@ -194,7 +195,7 @@ function installIPC() {
     if (quitting) throw new Error('cmdOmen is quitting');
     if (!value || typeof value !== 'object' || !windows.has(BrowserWindow.fromWebContents(event.sender))) throw new Error('Invalid pane request');
     const cwd = await validDirectory(value.cwd);
-    return manager.create({ owner: event.sender.id, cwd, cols: integer(value.cols ?? 100, 'columns', 2, 1000), rows: integer(value.rows ?? 30, 'rows', 2, 500), send: (channel, payload) => event.sender.isDestroyed() || event.sender.send(channel, payload) });
+    return manager.create({ owner: event.sender.id, cwd, pasteReview: config.terminal.confirmMultilinePaste !== false, cols: integer(value.cols ?? 100, 'columns', 2, 1000), rows: integer(value.rows ?? 30, 'rows', 2, 500), send: (channel, payload) => event.sender.isDestroyed() || event.sender.send(channel, payload) });
   });
   handle('pty:start', (event, value) => pane(event, value).start());
   handle('pty:write', (event, value) => {
@@ -241,6 +242,13 @@ function installIPC() {
   });
   handle('app:clear-ai', () => { for (const request of requests.values()) request.controller.abort(); broadcast('ai:clear'); });
   handle('app:settings', (_event, value) => openSettings(value?.section || 'General'));
+  handle('app:titlebar-double-click', (_event, _value, win) => {
+    let preference = '';
+    if (process.platform === 'darwin') { try { preference = systemPreferences.getUserDefault('AppleActionOnDoubleClick', 'string'); } catch { /* Older macOS versions default to zoom. */ } }
+    const action = titlebarAction(preference);
+    if (action === 'minimize') win.minimize();
+    else if (action === 'zoom') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); }
+  });
   handle('app:confirm', async (_event, value, win) => {
     const message = text(value?.message, 'confirmation', 400);
     const detail = value.detail ? text(value.detail, 'detail', 1200, { multiline: true }) : '';

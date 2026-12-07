@@ -71,7 +71,7 @@ export function createSettings(boot) {
     if (name === 'Terminal') {
       field(form, 'Scrollback lines', 'terminal', 'scrollback', { type: 'number', min: 1000, max: 100000 });
       field(form, 'Copy selected text automatically', 'terminal', 'copyOnSelect', { type: 'checkbox' });
-      field(form, 'Review multiline paste', 'terminal', 'confirmMultilinePaste', { type: 'checkbox', help: 'The zsh integration always stages multiline input for review.' });
+      field(form, 'Review multi-line pastes', 'terminal', 'confirmMultilinePaste', { type: 'checkbox', help: 'Applies to new tabs and panes. Turn off to paste directly into the shell input.' });
       field(form, 'Notify after this many seconds', 'terminal', 'notifyAfterSeconds', { type: 'number', min: 0, max: 3600, help: 'Only when the command finishes in the background.' });
     }
     if (name === 'AI') {

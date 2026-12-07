@@ -8,7 +8,7 @@ export function createPtyManager(options) {
   const panes = new Map();
   return {
     panes,
-    create({ owner, cwd, cols = 100, rows = 30, send }) {
+    create({ owner, cwd, cols = 100, rows = 30, send, pasteReview = true }) {
       if ([...panes.values()].filter((pane) => pane.owner === owner).length >= 48) throw new Error('Maximum of 48 panes per window');
       const id = randomUUID();
       const pane = { id, owner, cwd, prompt: false, running: false, command: '', output: '', branch: '', visible: true, ready: false, gitAt: -Infinity, gitPending: false };
@@ -18,7 +18,7 @@ export function createPtyManager(options) {
         if (pane.child) return;
         const child = pty.spawn('/bin/zsh', ['-l', '-i'], {
           name: 'xterm-256color', cols, rows, cwd,
-          env: shellEnvironment(process.env, options), encoding: 'utf8',
+          env: shellEnvironment(process.env, { ...options, pasteReview }), encoding: 'utf8',
         });
         pane.child = child;
         pane.flow = createFlowControl(() => child.pause(), () => child.resume());

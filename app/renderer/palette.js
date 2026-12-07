@@ -1,5 +1,6 @@
 import { el, icon } from './dom.js';
 import { themes } from './themes.js';
+import { closeDialog } from './motion.js';
 
 export function fuzzyScore(query, text) {
   const needle = query.toLocaleLowerCase().trim(), haystack = text.toLocaleLowerCase();
@@ -55,8 +56,8 @@ export function createPalette(app) {
     });
     input.setAttribute('aria-activedescendant', `palette-option-${selected}`); list.children[selected]?.scrollIntoView({ block: 'nearest' });
   }
-  function close() { dialog.close(); previous?.focus(); }
-  async function run() { const entry = entries[selected]; if (entry) { close(); try { await entry.run(); } catch (error) { app.error(error); } } }
+  async function close() { await closeDialog(dialog); previous?.focus(); }
+  async function run() { const entry = entries[selected]; if (entry) { await close(); try { await entry.run(); } catch (error) { app.error(error); } } }
   input.addEventListener('input', () => { selected = 0; render(); });
   input.addEventListener('keydown', (event) => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % Math.max(1, entries.length); render(); } else if (event.key === 'Enter') { event.preventDefault(); run(); } });
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });

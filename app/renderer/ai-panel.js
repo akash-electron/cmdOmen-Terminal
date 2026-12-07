@@ -43,17 +43,20 @@ export function createAIPanel(app, root) {
     const chip = button(label, () => { enabled[key] = !enabled[key]; chip.setAttribute('aria-pressed', String(enabled[key])); }); chip.setAttribute('aria-pressed', String(enabled[key])); chips.append(chip);
   }
   const messages = el('div', 'chat-messages'); messages.setAttribute('role', 'log'); messages.setAttribute('aria-label', 'AI conversation');
-  const empty = el('div', 'ai-empty'); empty.append(icon('omen'), el('h3', '', 'A little context goes a long way.'), el('p', 'muted', 'Ask about a command, an error, or what to try next.'));
+  const empty = el('div', 'ai-empty'); empty.append(icon('spark'), el('h3', '', 'What are you working on?'), el('p', 'muted', 'Understand an error, find the next command, or make a plan for this project.'));
   messages.append(empty);
   const form = el('form', 'ai-composer');
-  const input = el('textarea'); input.rows = 3; input.placeholder = 'Ask about this project…'; input.setAttribute('aria-label', 'Message to AI');
+  const input = el('textarea'); input.rows = 2; input.placeholder = 'Ask about this project…'; input.setAttribute('aria-label', 'Message to AI'); input.setAttribute('aria-describedby', 'composer-hint');
+  const hint = el('p', 'composer-hint muted', '⌘↵ to send · ↵ for a new line'); hint.id = 'composer-hint';
+  function grow() { input.style.height = 'auto'; input.style.height = `${Math.min(176, Math.max(64, input.scrollHeight))}px`; }
+  input.addEventListener('input', grow);
   const controls = el('div', 'composer-controls');
   const agent = el('label', 'agent-toggle'); const checkbox = el('input'); checkbox.type = 'checkbox'; agent.append(checkbox, document.createTextNode('Ask AI to do it'));
-  const submit = button('Send', () => ask(input.value), { glyph: 'arrow', className: 'primary' });
+  const submit = button('Send', () => ask(input.value), { glyph: 'arrow', className: 'primary', title: 'Send message  ⌘↵' });
   const stop = button('Stop', cancel, { glyph: 'stop' }); stop.hidden = true;
   controls.append(agent, stop, submit); form.append(input, controls);
   const status = el('p', 'ai-status muted'); status.setAttribute('role', 'status');
-  root.append(heading, chips, messages, status, form);
+  root.append(heading, chips, messages, status, form, hint);
   const history = []; const pending = new Map(); let currentRequest; let frame;
   function cancel() { if (currentRequest) window.omen.ai.cancel({ requestId: currentRequest }).catch(showError); }
   function blockContext(pane, block = pane.blocks.current()) {
@@ -85,17 +88,17 @@ export function createAIPanel(app, root) {
   }
   async function start({ message, mode, block = null, target = app.activePane() }) {
     if (!message.trim() || !target || currentRequest) return;
-    app.showContext('ai'); empty.remove(); input.value = '';
+    app.showContext('ai'); empty.remove(); input.value = ''; grow();
     messages.append(el('div', 'chat-user', message));
     const response = el('div', 'chat-assistant'); response.append(el('p', 'muted shimmer-text', mode === 'plan' ? 'Writing a plan…' : 'Thinking…')); messages.append(response);
     const requestId = crypto.randomUUID(); currentRequest = requestId;
     const request = { root: response, text: '', mode, paneId: target.id }; pending.set(requestId, request);
     history.push({ role: 'user', content: message }); while (history.length > 30) history.splice(0, 2);
-    submit.disabled = true; stop.hidden = false; status.textContent = mode === 'plan' ? 'Every command needs your approval.' : 'Commands are inserted for you to review.';
+    submit.disabled = true; submit.hidden = true; stop.hidden = false; form.classList.add('streaming'); status.textContent = mode === 'plan' ? 'Every command needs your approval.' : 'Commands are inserted for you to review.';
     try {
       const selected = enabled.selection ? target.term.getSelection().slice(0, 6000) : '';
       await window.omen.ai.start({ id: target.id, requestId, mode, messages: history.slice(-30), selected, block: block || (enabled.block ? blockContext(target) : null), context: { cwd: enabled.cwd, branch: enabled.branch } });
-    } catch (error) { pending.delete(requestId); currentRequest = null; submit.disabled = false; stop.hidden = true; response.replaceChildren(el('p', 'danger', error.message)); }
+    } catch (error) { pending.delete(requestId); currentRequest = null; submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming'); response.replaceChildren(el('p', 'danger', error.message)); }
     messages.scrollTop = messages.scrollHeight;
   }
   async function ask(message) { return start({ message, mode: checkbox.checked ? 'plan' : 'chat' }); }
@@ -109,14 +112,14 @@ export function createAIPanel(app, root) {
         if (event.error) request.root.append(el('p', 'danger', event.error));
         else if (request.mode === 'plan') { try { renderPlan(request.root, parsePlan(request.text), request.paneId); } catch (error) { request.root.append(el('p', 'danger', error.message)); } }
         if (request.text) history.push({ role: 'assistant', content: request.text.slice(0, 24000) });
-        pending.delete(event.requestId); currentRequest = null; submit.disabled = false; stop.hidden = true;
+        pending.delete(event.requestId); currentRequest = null; submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming');
       }
       messages.scrollTop = messages.scrollHeight;
     }
     frame = requestAnimationFrame(paint);
   });
-  window.omen.app.onClearAI(() => { cancel(); pending.clear(); history.length = 0; currentRequest = null; messages.replaceChildren(empty); submit.disabled = false; stop.hidden = true; status.textContent = ''; });
+  window.omen.app.onClearAI(() => { cancel(); pending.clear(); history.length = 0; currentRequest = null; messages.replaceChildren(empty); submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming'); status.textContent = ''; });
   form.addEventListener('submit', (event) => { event.preventDefault(); ask(input.value).catch(showError); });
-  input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); ask(input.value).catch(showError); } });
-  return { ask, focus() { input.focus(); }, explain(pane, block) { return start({ message: `Explain why this command failed and suggest a fix: ${block.command}`, mode: 'explain', block: blockContext(pane, block), target: pane }); } };
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.metaKey && !event.isComposing) { event.preventDefault(); ask(input.value).catch(showError); } });
+  return { ask, focus() { grow(); input.focus(); }, explain(pane, block) { return start({ message: `Explain why this command failed and suggest a fix: ${block.command}`, mode: 'explain', block: blockContext(pane, block), target: pane }); } };
 }

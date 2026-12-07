@@ -10,6 +10,8 @@ import { getTheme, applyTheme } from './themes.js';
 import { el, showError, dialogForm } from './dom.js';
 import { destructiveCommand } from './safety.js';
 import { shellQuote } from '../platform.js';
+import { createTitlebar } from './titlebar.js';
+import { setVisible } from './motion.js';
 
 async function boot() {
   const initial = await window.omen.app.boot();
@@ -35,7 +37,6 @@ async function boot() {
     recentForProject() { const cwd = app.activePane()?.cwd; const root = app.projectRoot || cwd; return [...new Set([...recent].filter(([key]) => key === root || key.startsWith(`${root}/`) || key === cwd).flatMap(([, values]) => values))].slice(0, 80); },
     async insert(command) {
       const pane = app.activePane(); if (!pane) return;
-      pane.pasteLines = command.split('\n').length;
       await window.omen.pty.insert({ id: pane.id, command }); pane.term.focus();
     },
     async runTask(task) {
@@ -53,10 +54,14 @@ async function boot() {
     },
     explain(pane, block) { app.showContext('ai'); app.ai.explain(pane, block).catch(showError); },
     showContext(section) {
-      context.hidden = false; root.classList.remove('context-hidden');
-      for (const [key, node] of Object.entries(sections)) { node.hidden = key !== section; sectionButtons[key].setAttribute('aria-selected', String(key === section)); }
+      app.titlebar.showContext();
+      for (const [key, node] of Object.entries(sections)) {
+        const selected = key === section;
+        setVisible(node, selected); node.inert = !selected; node.setAttribute('aria-hidden', String(!selected));
+        sectionButtons[key].setAttribute('aria-selected', String(selected)); sectionButtons[key].tabIndex = selected ? 0 : -1;
+      }
+      updateHighlight();
       if (section === 'ai') app.ai?.focus(); else if (section === 'tasks') app.tasks?.refresh(true).catch(showError);
-      for (const pane of app.workspace.panes.values()) pane.scheduleFit();
     },
     async action(value) {
       const action = typeof value === 'string' ? value : value.type;
@@ -71,8 +76,8 @@ async function boot() {
       if (action === 'zoom-pane') return app.workspace.zoom();
       if (action === 'previous-tab' || action === 'next-tab') return app.workspace.cycle(action === 'previous-tab' ? -1 : 1);
       if (/^tab-\d$/.test(action)) return app.workspace.selectTab(app.workspace.tabs[Number(action.slice(4)) - 1]?.id);
-      if (action === 'toggle-tabs') { root.classList.toggle('tabs-hidden'); for (const pane of app.workspace.panes.values()) pane.scheduleFit(); return; }
-      if (action === 'toggle-context') { context.hidden = !context.hidden; root.classList.toggle('context-hidden', context.hidden); for (const pane of app.workspace.panes.values()) pane.scheduleFit(); return; }
+      if (action === 'toggle-tabs') return app.titlebar.toggle('tabs');
+      if (action === 'toggle-context') return app.titlebar.toggle('context');
       if (action === 'find') return pane?.find.open();
       if (action === 'palette') return app.palette.open();
       if (action === 'ai' || action === 'tasks') return app.showContext(action);
@@ -88,12 +93,27 @@ async function boot() {
   app.workspace = createWorkspace(app, root);
   const context = el('aside', 'context-sidebar'); context.setAttribute('aria-label', 'Project context');
   const selector = el('div', 'context-selector'); selector.setAttribute('role', 'tablist');
+  selector.setAttribute('aria-label', 'Project panels');
+  const highlight = el('span', 'segment-highlight'); highlight.setAttribute('aria-hidden', 'true'); selector.append(highlight);
   const sections = {}, sectionButtons = {};
   for (const [id, name] of [['stats', 'Git & Stats'], ['tasks', 'Tasks'], ['ai', 'AI']]) {
-    const button = el('button', '', name); button.setAttribute('role', 'tab'); button.setAttribute('aria-selected', String(id === 'stats')); button.id = `section-${id}`; button.setAttribute('aria-controls', `panel-${id}`); button.addEventListener('click', () => app.showContext(id)); selector.append(button); sectionButtons[id] = button;
+    const button = el('button', '', name); button.setAttribute('role', 'tab'); button.setAttribute('aria-selected', String(id === 'stats')); button.tabIndex = id === 'stats' ? 0 : -1; button.id = `section-${id}`; button.setAttribute('aria-controls', `panel-${id}`); button.addEventListener('click', () => app.showContext(id)); selector.append(button); sectionButtons[id] = button;
     const panel = el('section', `context-section ${id}-section`); panel.id = `panel-${id}`; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', button.id); panel.hidden = id !== 'stats'; sections[id] = panel;
   }
-  context.append(selector, ...Object.values(sections)); root.append(context);
+  context.append(...Object.values(sections)); root.append(context);
+  app.titlebar = createTitlebar(app, root, selector);
+  function updateHighlight() {
+    const selected = selector.querySelector('[aria-selected=true]'); if (!selected) return;
+    highlight.style.width = `${selected.offsetWidth}px`; highlight.style.translate = `${selected.offsetLeft - 2}px 0`;
+  }
+  new ResizeObserver(updateHighlight).observe(selector);
+  selector.addEventListener('keydown', (event) => {
+    const buttons = Object.values(sectionButtons), index = buttons.indexOf(document.activeElement);
+    if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    app.showContext(Object.keys(sectionButtons)[next]); buttons[next].focus();
+  });
   app.tasks = createTasksPanel(app, sections.tasks); app.stats = createStatsPanel(app, sections.stats); app.ai = createAIPanel(app, sections.ai); app.palette = createPalette(app);
   window.omen.app.onAction((action) => app.action(action).catch(showError));
   window.omen.settings.onChange((settings) => { app.settings = settings; applyTheme(app.theme, settings.appearance.opacity); for (const pane of app.workspace.panes.values()) pane.applySettings(); });

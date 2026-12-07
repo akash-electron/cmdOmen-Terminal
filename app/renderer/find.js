@@ -1,4 +1,5 @@
 import { el, button } from './dom.js';
+import { setVisible } from './motion.js';
 
 export function createFind(pane) {
   const root = el('form', 'find-overlay'); root.hidden = true; root.setAttribute('role', 'search');
@@ -16,12 +17,12 @@ export function createFind(pane) {
   for (const [key, label] of [['regex', '.*'], ['caseSensitive', 'Aa'], ['wholeWord', 'Word']]) {
     const toggle = button(label, () => { options[key] = !options[key]; toggle.setAttribute('aria-pressed', String(options[key])); search(); }); toggle.setAttribute('aria-pressed', 'false'); toggle.title = key; root.append(toggle);
   }
-  const close = () => { root.hidden = true; pane.search.clearDecorations(); pane.term.focus(); };
+  const close = () => { setVisible(root, false); pane.search.clearDecorations(); pane.term.focus(); };
   root.append(count, button('Previous match', () => search(true), { glyph: 'down', className: 'icon-button up' }), button('Next match', () => search(), { glyph: 'down', className: 'icon-button' }), button('Close find', close, { glyph: 'close', className: 'icon-button' }));
   root.addEventListener('submit', (event) => { event.preventDefault(); search(); });
   input.addEventListener('input', () => search());
   input.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } if (event.key === 'Enter') { event.preventDefault(); search(event.shiftKey); } });
   const disposable = pane.search.onDidChangeResults(({ resultIndex, resultCount }) => { count.textContent = resultCount ? `${resultIndex + 1} / ${resultCount}` : '0 matches'; });
   pane.host.append(root);
-  return { open() { root.hidden = false; input.focus(); input.select(); }, dispose() { disposable.dispose(); root.remove(); } };
+  return { open() { setVisible(root, true); input.focus(); input.select(); }, dispose() { disposable.dispose(); root.remove(); } };
 }

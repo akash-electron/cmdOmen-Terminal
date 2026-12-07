@@ -1,3 +1,5 @@
+import { closeDialog } from './motion.js';
+
 const paths = {
   omen: 'M12 2 22 12 12 22 2 12Z M12 8 16 12 12 16 8 12Z',
   plus: 'M12 5v14M5 12h14', close: 'm6 6 12 12M18 6 6 18', terminal: 'm5 6 5 6-5 6M13 18h6',
@@ -6,7 +8,7 @@ const paths = {
   tasks: 'm3 6 2 2 3-4M11 6h10M3 13l2 2 3-4M11 13h10M11 20h10',
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1Z',
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14m5 12 6 6',
-  sidebar: 'M3 4h18v16H3ZM9 4v16', split: 'M3 4h18v16H3ZM12 4v16', down: 'm7 10 5 5 5-5',
+  sidebar: 'M3 4h18v16H3ZM9 4v16', sidebarRight: 'M3 4h18v16H3ZM15 4v16', split: 'M3 4h18v16H3ZM12 4v16', down: 'm7 10 5 5 5-5',
   play: 'm8 5 11 7-11 7Z', copy: 'M8 8h13v13H8ZM16 8V3H3v13h5', arrow: 'M5 12h14m-6-6 6 6-6 6',
   check: 'm5 12 4 4L19 6', stop: 'M6 6h12v12H6Z', image: 'M3 3h18v18H3ZM3 17l6-6 5 5 3-3 4 4M16 7h1',
   link: 'm10 14 4-4M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
@@ -50,10 +52,11 @@ export function dialogForm(title, initial = '', { label = 'Name', confirm = 'Sav
     const form = el('form'); form.method = 'dialog';
     const heading = el('h2', '', title); const field = el('label', 'field', label); const input = el('input'); input.type = type; input.value = initial; field.append(input);
     const actions = el('div', 'dialog-actions');
-    const cancel = button('Cancel', () => dialog.close('cancel'));
+    const cancel = button('Cancel', () => closeDialog(dialog, 'cancel'));
     const submit = el('button', 'primary', confirm); submit.type = 'submit'; actions.append(cancel, submit);
     form.append(heading); if (detail) form.append(el('p', 'muted', detail)); form.append(field, actions); dialog.append(form); document.body.append(dialog);
-    form.addEventListener('submit', (event) => { event.preventDefault(); dialog.close('save'); });
+    form.addEventListener('submit', (event) => { event.preventDefault(); closeDialog(dialog, 'save'); });
+    dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(dialog, 'cancel'); });
     dialog.addEventListener('close', () => { resolve(dialog.returnValue === 'save' ? input.value : null); dialog.remove(); previous?.focus(); }, { once: true });
     dialog.showModal(); input.focus(); input.select();
   });

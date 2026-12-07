@@ -1,22 +1,19 @@
 import { el, button, icon, dialogForm, showError } from './dom.js';
 import { paneLeaves, splitPane, removePane } from '../session-state.js';
 import { createPane } from './panes.js';
+import { reorderWithMotion, collapseRow } from './motion.js';
 
 export function createWorkspace(app, root) {
   const tabs = []; const panes = new Map();
   const sidebar = el('aside', 'tab-sidebar'); sidebar.setAttribute('aria-label', 'Terminal tabs');
-  const brand = el('div', 'brand'); brand.append(icon('omen'), el('span', '', 'cmdOmen'));
-  const bar = el('div', 'sidebar-heading'); bar.append(el('span', '', 'Workspace'), button('New tab', () => newTab(), { glyph: 'plus', className: 'icon-button', title: 'New tab  ⌘T' }));
+  const bar = el('div', 'sidebar-heading'); bar.append(el('span', '', 'Workspace'), el('kbd', '', '⌘T new tab'));
   const list = el('div', 'tab-list'); list.setAttribute('role', 'tablist'); list.setAttribute('aria-orientation', 'vertical');
+  const indicator = el('span', 'tab-indicator'); indicator.setAttribute('aria-hidden', 'true'); list.append(indicator);
+  const tabRows = new Map();
   const bottom = el('div', 'sidebar-bottom'); bottom.append(button('Command palette', () => app.palette.open(), { glyph: 'search', title: 'Command palette  ⌘K' }), button('Settings', () => window.omen.app.openSettings(), { glyph: 'settings', title: 'Settings  ⌘,' }));
-  sidebar.append(brand, bar, list, bottom);
+  sidebar.append(bar, list, bottom);
   const center = el('main', 'workspace'); center.id = 'workspace';
-  const titlebar = el('header', 'workspace-titlebar');
-  const location = el('span', 'workspace-location', 'Terminal');
-  const titleActions = el('div', 'titlebar-actions');
-  titleActions.append(button('Toggle tabs', () => app.action('toggle-tabs'), { glyph: 'sidebar', className: 'icon-button' }), button('Find', () => app.action('find'), { glyph: 'search', className: 'icon-button' }), button('Ask AI', () => app.action('ai'), { glyph: 'spark', className: 'icon-button' }), button('Toggle context', () => app.action('toggle-context'), { glyph: 'sidebar', className: 'icon-button' }));
-  titlebar.append(location, titleActions);
-  const area = el('div', 'pane-area'); center.append(titlebar, area);
+  const area = el('div', 'pane-area'); center.append(area);
   root.append(sidebar, center);
   let active = null; let activePaneId = null; let zoomed = null; let saveTimer;
   function activeTab() { return tabs.find((tab) => tab.id === active); }
@@ -28,34 +25,48 @@ export function createWorkspace(app, root) {
   }
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { window.omen.app.saveSession(state()).catch(showError); }, 300); }
   function renderTabs() {
-    list.replaceChildren();
-    tabs.forEach((tab, index) => {
+    for (const [id, row] of tabRows) if (!tabs.some((tab) => tab.id === id)) { row.remove(); tabRows.delete(id); }
+    reorderWithMotion(list, () => tabs.forEach((tab, index) => {
+      if (tab.closing) return;
       const leaf = paneLeaves(tab.layout).map((value) => panes.get(value.id)).find(Boolean);
-      const row = el('div', `tab-row${tab.id === active ? ' active' : ''}${tab.attention ? ` attention-${tab.attention}` : ''}`); row.draggable = true; row.dataset.tab = tab.id;
-      const select = button(tab.title || leaf?.cwd.split('/').filter(Boolean).at(-1) || 'Home', () => selectTab(tab.id), { className: 'tab-select' });
+      const running = paneLeaves(tab.layout).some((node) => panes.get(node.id)?.running);
+      const status = running ? 'Running' : tab.attention === 'error' || leaf?.exitCode ? 'Failed' : 'Ready';
+      const title = tab.title || leaf?.cwd.split('/').filter(Boolean).at(-1) || 'Home';
+      let row = tabRows.get(tab.id);
+      if (!row) {
+        row = el('div', 'tab-row'); row.draggable = true; row.dataset.tab = tab.id; tabRows.set(tab.id, row);
+        const select = button(title, () => selectTab(tab.id), { className: 'tab-select' }); select.replaceChildren();
+        const line = el('span', 'tab-line'); line.append(el('span', 'status-dot'), el('span', 'tab-name')); select.append(line, el('span', 'tab-meta'));
+        select.addEventListener('dblclick', () => renameTab(tab));
+        select.addEventListener('keydown', (event) => {
+          if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); moveTab(tab.id, event.key === 'ArrowUp' ? -1 : 1); }
+          else if (['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); cycle(event.key === 'ArrowUp' ? -1 : 1); list.querySelector('[aria-selected="true"]')?.focus(); }
+          else if (event.key === 'F2') renameTab(tab);
+        });
+        row.append(select, button('Close tab', () => closeTab(tab), { glyph: 'close', className: 'icon-button tab-close', title: 'Close tab  ⌘W' }));
+        row.addEventListener('dragstart', (event) => { event.dataTransfer.setData('application/cmdomen-tab', tab.id); event.dataTransfer.effectAllowed = 'move'; row.classList.add('dragging'); });
+        row.addEventListener('dragend', () => row.classList.remove('dragging'));
+        row.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('application/cmdomen-tab')) event.preventDefault(); });
+        row.addEventListener('drop', (event) => { event.preventDefault(); const from = tabs.findIndex((value) => value.id === event.dataTransfer.getData('application/cmdomen-tab')); const to = tabs.indexOf(tab); if (from >= 0) { const [value] = tabs.splice(from, 1); tabs.splice(to, 0, value); renderTabs(); save(); } });
+      }
+      row.classList.toggle('active', tab.id === active); row.classList.toggle('attention-error', tab.attention === 'error'); row.classList.toggle('attention-success', tab.attention === 'success');
+      const select = row.querySelector('.tab-select'); select.setAttribute('aria-label', `${title}, ${status}`); select.title = `${leaf?.cwd || title} · Option+↑/↓ to reorder`;
       select.setAttribute('role', 'tab'); select.setAttribute('aria-selected', String(tab.id === active)); select.tabIndex = tab.id === active ? 0 : -1;
-      const dot = el('span', `status-dot ${paneLeaves(tab.layout).some((node) => panes.get(node.id)?.running) ? 'running' : tab.attention === 'error' || leaf?.exitCode ? 'error' : 'ready'}`); dot.setAttribute('aria-label', leaf?.running ? 'Running' : leaf?.exitCode ? 'Failed' : 'Ready');
-      select.prepend(dot);
-      const meta = el('span', 'tab-meta', `${leaf?.branch ? `⑂ ${leaf.branch}` : leaf?.cwd.replace(app.home, '~') || '~'}${index < 9 ? `    ⌘${index + 1}` : ''}`); select.append(meta);
-      select.addEventListener('dblclick', () => renameTab(tab));
-      select.addEventListener('keydown', (event) => {
-        if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); moveTab(tab.id, event.key === 'ArrowUp' ? -1 : 1); }
-        else if (['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); cycle(event.key === 'ArrowUp' ? -1 : 1); list.querySelector('[aria-selected="true"]')?.focus(); }
-        else if (event.key === 'F2') renameTab(tab);
-      });
-      row.append(select, button('Close tab', () => closeTab(tab), { glyph: 'close', className: 'icon-button tab-close' }));
-      row.addEventListener('dragstart', (event) => { event.dataTransfer.setData('application/cmdomen-tab', tab.id); event.dataTransfer.effectAllowed = 'move'; });
-      row.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('application/cmdomen-tab')) event.preventDefault(); });
-      row.addEventListener('drop', (event) => { event.preventDefault(); const from = tabs.findIndex((value) => value.id === event.dataTransfer.getData('application/cmdomen-tab')); const to = tabs.indexOf(tab); if (from >= 0) { const [value] = tabs.splice(from, 1); tabs.splice(to, 0, value); renderTabs(); save(); } });
-      list.append(row);
-    });
-    location.textContent = activePane()?.cwd.replace(app.home, '~') ?? 'Terminal';
+      const dot = row.querySelector('.status-dot'); dot.className = `status-dot ${running ? 'running' : status === 'Failed' ? 'error' : 'ready'}`; dot.setAttribute('aria-hidden', 'true');
+      row.querySelector('.tab-name').textContent = title;
+      row.querySelector('.tab-meta').textContent = `${leaf?.branch ? `⑂ ${leaf.branch}` : 'zsh'} · ${status}${index < 9 ? `    ⌘${index + 1}` : ''}`;
+      const current = list.querySelectorAll('.tab-row')[index]; if (current !== row) list.insertBefore(row, current || null);
+    }), '.tab-row');
+    const selected = tabRows.get(active); indicator.hidden = !selected?.isConnected;
+    if (selected?.isConnected) indicator.style.translate = `0 ${selected.offsetTop}px`;
+    app.titlebar?.refresh();
   }
   function moveTab(id, delta) { const index = tabs.findIndex((tab) => tab.id === id); const target = Math.max(0, Math.min(tabs.length - 1, index + delta)); const [tab] = tabs.splice(index, 1); tabs.splice(target, 0, tab); renderTabs(); save(); }
   async function renameTab(tab) { const title = await dialogForm('Rename tab', tab.title, { label: 'Tab name' }); if (title !== null) { tab.title = title.slice(0, 80); renderTabs(); save(); } }
   function renderLayout() {
     area.replaceChildren();
     const tab = activeTab(); if (!tab) return;
+    center.classList.toggle('has-splits', !zoomed && paneLeaves(tab.layout).length > 1);
     function walk(node) {
       if (node.type === 'pane') {
         const container = el('div', 'pane-slot');
@@ -103,9 +114,10 @@ export function createWorkspace(app, root) {
   }
   async function confirmRunning(values) { return !values.some((value) => value?.running) || window.omen.app.confirm({ message: 'Close and stop the running command?', detail: values.filter((value) => value?.running).map((value) => value.command).join('\n').slice(0, 1200) }); }
   async function closeTab(tab = activeTab(), exited = false) {
-    if (!tab) return;
+    if (!tab || tab.closing) return;
     const values = paneLeaves(tab.layout).map((node) => panes.get(node.id));
     if (!exited && !await confirmRunning(values)) return;
+    tab.closing = true; await collapseRow(tabRows.get(tab.id)); tabRows.delete(tab.id);
     for (const pane of values) { if (!pane) continue; await window.omen.pty.close({ id: pane.id }).catch(() => {}); pane.dispose(); panes.delete(pane.id); }
     const index = tabs.indexOf(tab); tabs.splice(index, 1);
     if (active === tab.id) { active = tabs[Math.max(0, index - 1)]?.id ?? null; activePaneId = activeTab() ? paneLeaves(activeTab().layout)[0]?.id : null; }
