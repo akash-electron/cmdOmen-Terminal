@@ -1,10 +1,56 @@
-# CmdOmen
+# cmdOmen
 
-**A full-screen zsh terminal workbench with live tabs, command suggestions, AI help, project tasks, and live system stats.**
+**A zsh terminal for macOS with command blocks, AI help that never runs anything on its own, project tasks, and live Git & system stats.** Use it as a native Mac app, or as a full-screen workbench inside the terminal you already have.
 
-[Quick start](#quick-start) · [Features](#features) · [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
+[Download for Mac](https://github.com/akash-electron/cmdOmen-Terminal/releases) · [Mac app guide](docs/APP.md) · [Terminal workbench](#terminal-workbench) · [AI help](#ai-help) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
 
-CmdOmen runs real zsh and terminal programs without a daemon, a cloud account, or changes to your shell profile.
+![cmdOmen Mac app: tabs on the left, a zsh pane with command blocks in the centre, Git and live CPU, memory and disk charts on the right](build/screens/after-main.png)
+
+cmdOmen runs your real zsh with your own config. It doesn't need a daemon or a cloud account, and it never edits your dotfiles.
+
+## Two ways to use it
+
+| | Mac app | Terminal workbench |
+| --- | --- | --- |
+| Install | Download the DMG | `node bin/cmdomen.js` or `npm install -g` |
+| Runs in | Its own window (Electron + xterm.js) | Terminal.app, iTerm2, or any terminal |
+| Tabs, suggestions, paste review, AI, tasks, to-dos | Yes | Yes |
+| Split panes, command blocks, Cmd+F, Cmd+K palette | Yes | — |
+| Themes, settings window, notifications, session restore | Yes | — |
+
+Both use the same zsh integration (`shell/`) and the same core (`lib/`). A feature added to one usually shows up in the other.
+
+## Mac app
+
+1. Download `cmdOmen-…-arm64.dmg` from [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases). This build is for Apple Silicon Macs only.
+2. Open the DMG and drag **cmdOmen** to **Applications**.
+3. The app isn't signed yet. The first time you open it, **right-click cmdOmen → Open**, then confirm.
+
+What you get:
+
+- **Command blocks.** Every command gets a ✓/✗ marker, its duration and exit code. Hover a block to copy the command, its output, or both, run it again, or explain a failure with AI. Cmd+↑/↓ jumps between blocks.
+- **Tabs and splits.** Use Cmd+T, Cmd+D and Cmd+Shift+D. Drag tabs to reorder them, drag dividers to resize panes, and zoom a single pane. Tabs, splits and folders come back when you reopen the app.
+- **Edit like a text field.** Cmd+←/→ jumps to the start or end of your input, and Option+←/→ moves by word. Cmd+Backspace deletes everything before the cursor. Shift+Enter starts a new line, and clicking in your input moves the cursor there.
+- **Safe multi-line paste.** A 60-line paste becomes one `[60 lines pasted]` chip. Press Enter to review it, Backspace to remove it, or Ctrl+G to discard it.
+- **AI that asks first.** Type `# find big files here` and get a command you can review before running. Cmd+I opens a chat that can see your folder, branch, last command or selected text. Agent mode proposes a plan, and every step needs your **Run**.
+- **Project context.** The right sidebar shows Git status (branch, ahead/behind, changed files) and live CPU, memory and disk charts. A Tasks tab lists your npm, Make, just, Cargo, Go, Python and Compose tasks, with a to-do list for each project.
+- **Built for macOS.** The app has a native menu bar, Cmd+F search, a Cmd+K palette, six themes, light/dark following the system, font zoom and an optional drop-down Quake window. It also shows notifications when long commands finish, and its animations follow Reduce Motion.
+
+See the [Mac app guide](docs/APP.md) for all shortcuts and settings. To build it yourself, run `npm ci && npm run app` to start it, or `npm run dist` to make the DMG.
+
+## Features
+
+- **Find commands while you type.** You get project-aware history, Git and GitHub CLI suggestions, and real directory names. Right Arrow inserts a suggestion without running it.
+- **Switch between live shells.** Each tab keeps its own working directory, input, scrollback, and running jobs. The sidebar shows which tabs are busy.
+- **Keep context in view.** Tabs are on the left, the shell and suggestions are in the center, and Git and stats are on the right.
+- **Copy by dragging, review before running.** Selecting text copies it. Multiline pastes stay collapsed until you expand them for review.
+- **Ask before running.** Type `# list big files here` to get a command at the prompt, ready for review. Ask questions or explain a failed command from the palette.
+- **Keep project work close.** Insert detected project tasks and keep a to-do list for each project.
+- **Choose how you work.** In the terminal workbench, use `--plain` for the enhanced zsh prompt without the full-screen UI, or `--private` to skip your zsh startup files and saved history.
+
+## Terminal workbench
+
+The workbench runs inside Terminal.app, iTerm2 or any other terminal:
 
 ```text
  Tabs (2)                 │ ◈  CmdOmen  / Workbench    Local zsh              @dev │  Git & Stats
@@ -15,23 +61,12 @@ CmdOmen runs real zsh and terminal programs without a daemon, a cloud account, o
    2 api               ×  │                                                        │  RAM 9.2/16 GiB
     ● Running             │                                                        │  Disk 84 GiB free
                           │                                                        │
-                          │                                                        │
                           │  ● Ready for input  |  ~/Developer/atlas               │
                           │  GitHub  /  List pull requests                         │
  Ctrl+] n                 │  Ctrl+] Commands  Right Insert                Tab 1/2  │
 ```
 
-## Features
-
-- **Find commands while you type.** Get project-aware history, Git and GitHub CLI suggestions, and real directory names. Right Arrow inserts a suggestion without running it.
-- **Switch between live shells.** Each tab keeps its own working directory, input, scrollback, and running jobs. The left sidebar shows which tabs are busy.
-- **Keep context in view.** Tabs are on the left, the shell and suggestions are in the center, and Git and stats have their own sidebar on the right. Scroll output with the wheel or keyboard; CmdOmen draws no scrollbar.
-- **Copy by dragging, review before running.** A selection copies on release. Multiline pastes stay collapsed until you expand them for review.
-- **Choose how you work.** Use `--plain` for the enhanced zsh prompt without the full-screen UI, or `--private` to skip user startup files and saved history.
-- **Ask before running.** Type `# list big files here` to get a command at the prompt, ready for review. Ask questions or explain a failed command from the palette.
-- **Keep project work close.** Insert detected project tasks from the palette and keep a per-project to-do list.
-
-## Quick start
+### Quick start
 
 Requires Node.js 22+ and zsh 5.9+. Tested on macOS. Linux x64/arm64 is targeted but not yet verified. Native Windows is not supported for interactive mode.
 
@@ -188,7 +223,9 @@ If your profile removes startup hooks, CmdOmen also tries the zsh line-editor bo
 ```sh
 npm test
 npm run test:pty      # Requires Python 3 and zsh 5.9+
-npm pack
+npm run app           # Start the Mac app from source
+npm run dist          # Build release/cmdOmen-<version>-arm64.dmg
+npm pack              # Package the CLI
 ```
 
 CmdOmen is not published to npm. After `npm pack`, use `npm exec --package ./cmdomen-0.5.1.tgz -- cmdOmen .` to run the archive without a global install.

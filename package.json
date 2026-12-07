@@ -1,7 +1,7 @@
 {
   "name": "cmdomen",
   "version": "0.5.1",
-  "description": "A full-screen zsh terminal workbench with inline command suggestions, multiline paste review, drag-to-copy, and live system stats.",
+  "description": "A zsh terminal for macOS: a native Mac app and a full-screen terminal workbench with command blocks, review-first AI help, project tasks and live Git & system stats.",
   "type": "module",
   "main": "app/main.js",
   "bin": {
