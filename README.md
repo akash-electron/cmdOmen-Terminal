@@ -92,21 +92,27 @@ Click **+ New tab** to open a zsh shell in the active tab's current folder. Each
 ## Copy, paste, and errors
 
 - **Select and copy:** Drag across text in the terminal pane. Releasing the mouse copies the selection to your system clipboard. Hold **Shift** to select and copy while a program uses mouse tracking. Use your terminal's normal paste shortcut, such as **Cmd+V** on macOS. On Linux, auto-copy needs `wl-copy`, `xclip`, or `xsel` and a desktop clipboard.
-- **Review long pastes:** At the zsh prompt, a multiline paste shows a violet badge such as `[39 lines pasted]`. Press **Enter** to expand it at the cursor for review and editing. Press **Enter** again to run it, or use **Ctrl+G** while it is staged to discard it. Single-line pastes insert directly. This requires a terminal with bracketed paste support.
+- **Review long pastes:** At the zsh prompt, a multiline paste inserts a violet chip such as `[60 lines pasted]` into your input, with the cursor after it. Several chips can coexist; identical labels gain `#2`, `#3`, and so on. Left/Right jumps over a chip, and Backspace after it or Delete before it removes the entire paste. Press **Enter** to expand every chip in place for review, then **Enter** again to run. **Ctrl+G** discards all chips and keeps the surrounding text. Editing inside a chip discards its hidden paste. Single-line pastes insert directly. Chips are underlined with `NO_COLOR`; set `CMDOMEN_PASTE_REVIEW=0` before launching to insert multiline text directly. This works in the workspace, Mac app and `--plain`, and requires bracketed paste support.
 - **Spot errors:** Nonzero exit statuses and common uncolored diagnostics are shown in red. CmdOmen preserves colors supplied by terminal programs. It cannot distinguish stderr from stdout once both enter the terminal pane.
 - **Copy from programs:** tmux, nvim and SSH programs can copy with OSC 52. CmdOmen accepts UTF-8 clipboard writes up to 1 MiB and shows the same copy notice. Clipboard read requests are ignored.
 - **Scroll output:** Use the wheel or trackpad over the terminal pane, or **Shift+Page Up/Down** if the terminal passes those keys through. The header, sidebar, and footer stay in place. In Apple Terminal, check **View → Allow Mouse Reporting** for CmdOmen's selection and scrolling. Hold **Fn** while dragging if you want Apple Terminal's native selection instead.
 - **Clear output:** At the prompt, **Ctrl+L** clears the pane and its scrollback without losing what you're typing or deleting zsh command history. **Cmd+K** also works if your terminal forwards it as a modified key (`CSI 107;9u`) or maps it to Ctrl+L. In iTerm2, map **Cmd+K** to **Send Hex Code** `0x0c` under **Profiles → Keys**. Apple Terminal handles **Cmd+K** itself; use **Ctrl+L** there to clear CmdOmen's pane.
 
-## Delete while typing
+## Edit while typing
 
 | Key at the prompt | Action |
 | --- | --- |
-| Backspace (Delete on Mac) | Delete one character |
-| Option/Alt+Backspace or Ctrl+W | Delete the previous word |
-| Cmd+Backspace or Ctrl+U | Delete back to the start of the line, keeping text after the cursor |
+| Cmd+Left / Cmd+Right | Move to the start/end of the whole input, including all lines |
+| Option/Alt+Left / Option/Alt+Right | Move backward/forward by a word |
+| Backspace (Delete on Mac) / forward Delete | Delete one character, or an adjacent paste chip in one press |
+| Option/Alt+Backspace or Ctrl+W | Delete the previous word, removing any chip it covers |
+| Cmd+Backspace | Delete everything before the cursor across all lines, including chips |
+| Cmd+Delete (fn+Cmd+Backspace) | Delete everything after the cursor across all lines, including chips |
+| Ctrl+U | Delete back to the start of the current line, removing any chip it covers |
+| Shift+Enter | Insert a literal newline without running the input |
+| Click in the Mac app's input | Place the cursor at that cell; a click inside a paste chip moves after it |
 
-The modifier shortcuts work only if the terminal sends a distinct key sequence. In Apple Terminal, enable **Settings → Profiles → Keyboard → Use Option as Meta key** for **Option+Delete**, and use **Ctrl+U** for line deletion. In iTerm2, you can map **Option+Delete** to **Send Hex Code** `0x17` and **Cmd+Delete** to `0x15` under **Profiles → Keys**.
+The Mac app sends these shortcuts at the prompt. Other terminals must forward distinct key sequences: Cmd+Left/Right uses `CSI 1;9D/C`, Cmd+Backspace uses `CSI 127;9u`, Cmd+Delete uses `CSI 3;9~`, and Shift+Enter uses `CSI 13;2u`. In Apple Terminal, enable **Settings → Profiles → Keyboard → Use Option as Meta key** for **Option+Delete**, and use **Ctrl+U** for per-line deletion. In iTerm2, map **Option+Delete** to **Send Hex Code** `0x17`; Cmd+Backspace can send `0x1b 0x5b 0x31 0x32 0x37 0x3b 0x39 0x75`. Emacs and vi insert keymaps share these bindings.
 
 ## Suggestions
 

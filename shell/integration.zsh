@@ -11,7 +11,9 @@ zmodload zsh/datetime
 typeset -g _cmdomen_project='' _cmdomen_head='' _cmdomen_ghost='' _cmdomen_dismissed=''
 typeset -g _cmdomen_status='' _cmdomen_branch='' _cmdomen_base_prompt=${RPROMPT-} _cmdomen_rendered_prompt=${RPROMPT-}
 typeset -g _cmdomen_reported_branch='' _cmdomen_reported_hint='' _cmdomen_reported_directory=''
-typeset -g _cmdomen_paste='' _cmdomen_paste_badge=''
+typeset -gA _cmdomen_pastes=() _cmdomen_paste_starts=() _cmdomen_paste_counts=()
+typeset -g _cmdomen_paste_buffer=''
+typeset -gi _cmdomen_reported_paste=0
 typeset -gi _cmdomen_watching=0 _cmdomen_owns_ghost=0
 typeset -ga _cmdomen_recent=() _cmdomen_here=()
 typeset -gA _cmdomen_project_recent=()
@@ -98,12 +100,7 @@ _cmdomen_redraw() {
     POSTDISPLAY=' ⠋ asking AI…'
     return 0
   fi
-  if [[ -n $_cmdomen_paste_badge && $CONTEXT == start && $ZLE_STATE != *isearch* ]]; then
-    local style=fg=183,bg=54,bold
-    (( ${+NO_COLOR} )) && style=underline
-    POSTDISPLAY=$_cmdomen_paste_badge
-    region_highlight=( "${(@)region_highlight:#* memo=cmdomen-paste}" )
-    region_highlight+=( "${#BUFFER} $(( ${#BUFFER} + ${#POSTDISPLAY} )) $style memo=cmdomen-paste" )
+  if (( ${#_cmdomen_pastes} )); then
     _cmdomen_hint ''
     return 0
   fi
@@ -132,7 +129,10 @@ _cmdomen_redraw() {
 }
 
 _cmdomen_accept_or_forward() {
-  if (( _cmdomen_owns_ghost && CURSOR == ${#BUFFER} )) && [[ $POSTDISPLAY == "$_cmdomen_ghost" ]]; then
+  _cmdomen_sync_pastes
+  if _cmdomen_step_paste 1; then
+    return 0
+  elif (( _cmdomen_owns_ghost && CURSOR == ${#BUFFER} )) && [[ $POSTDISPLAY == "$_cmdomen_ghost" ]]; then
     BUFFER+=$_cmdomen_ghost
     CURSOR=${#BUFFER}
     _cmdomen_dismissed=$BUFFER
@@ -151,7 +151,8 @@ _cmdomen_next_suggestion() {
 }
 
 _cmdomen_dismiss() {
-  if [[ -n $_cmdomen_paste_badge ]]; then
+  _cmdomen_sync_pastes
+  if (( ${#_cmdomen_pastes} )); then
     _cmdomen_clear_paste
   elif (( _cmdomen_owns_ghost )); then
     _cmdomen_dismissed=$BUFFER
@@ -161,44 +162,248 @@ _cmdomen_dismiss() {
   fi
 }
 
-_cmdomen_clear_paste() {
-  [[ -n $_cmdomen_paste_badge ]] || return 0
-  if [[ $POSTDISPLAY == "$_cmdomen_paste_badge" ]]; then POSTDISPLAY=''; fi
+_cmdomen_report_paste() {
+  local -i count=0 value
+  for value in "${(@v)_cmdomen_paste_counts}"; do (( count += value )); done
+  if (( count != _cmdomen_reported_paste )); then
+    if (( count )); then builtin printf '\e]6977;paste=on|%d\e\\' "$count"
+    else builtin printf '\e]6977;paste=off\e\\'
+    fi
+    _cmdomen_reported_paste=$count
+  fi
+}
+
+_cmdomen_remove_span() {
+  local -i start=$1 end=$2 length=$(( $2 - $1 )) cursor=$CURSOR
+  local token
+  BUFFER="${BUFFER:0:$start}${BUFFER:$end}"
+  if (( cursor >= end )); then CURSOR=$(( cursor - length ))
+  elif (( cursor > start )); then CURSOR=$start
+  else CURSOR=$cursor
+  fi
+  if (( ${3:-0} )); then
+    for token in "${(@k)_cmdomen_paste_starts}"; do
+      if (( _cmdomen_paste_starts[$token] >= end )); then
+        (( _cmdomen_paste_starts[$token] -= length ))
+      fi
+    done
+  fi
+  return 0
+}
+
+# Reconcile even edits made by user/plugin widgets. A diff identifies which
+# original chip characters survived, so a broken chip loses all its remnants
+# without deleting newly typed text or reviving the hidden paste.
+_cmdomen_sync_pastes() {
+  emulate -L zsh
+  local old=$_cmdomen_paste_buffer token span
+  local -i prefix=0 suffix=0 old_end delta start end left_end right_start discarded=0
+  local -a remove=()
+  if (( ${#_cmdomen_pastes} )) && [[ $BUFFER != "$old" ]]; then
+    while (( prefix < ${#old} && prefix < ${#BUFFER} )) &&
+          [[ ${old[prefix+1]} == "${BUFFER[prefix+1]}" ]]; do (( ++prefix )); done
+    while (( suffix < ${#old} - prefix && suffix < ${#BUFFER} - prefix )) &&
+          [[ ${old[${#old}-suffix]} == "${BUFFER[${#BUFFER}-suffix]}" ]]; do (( ++suffix )); done
+    old_end=$(( ${#old} - suffix ))
+    delta=$(( ${#BUFFER} - ${#old} ))
+    for token in "${(@k)_cmdomen_pastes}"; do
+      start=$_cmdomen_paste_starts[$token]
+      end=$(( start + ${#token} ))
+      if (( end <= prefix )); then
+        continue
+      elif (( start >= old_end )); then
+        (( _cmdomen_paste_starts[$token] += delta ))
+      else
+        (( prefix > start || old_end < end || old_end + delta > prefix )) && discarded=1
+        left_end=$(( prefix < end ? prefix : end ))
+        right_start=$(( old_end > start ? old_end : start ))
+        (( left_end > start )) && remove+=( "$start:$left_end" )
+        (( right_start < end )) && remove+=( "$(( right_start + delta )):$(( end + delta ))" )
+        unset "_cmdomen_pastes[$token]" "_cmdomen_paste_starts[$token]" "_cmdomen_paste_counts[$token]"
+      fi
+    done
+    for span in "${(@On)remove}"; do
+      _cmdomen_remove_span "${span%%:*}" "${span#*:}" 1
+    done
+    (( discarded )) && zle -M 'Paste discarded'
+  fi
+  _cmdomen_paste_buffer=$BUFFER
+  _cmdomen_report_paste
+  return 0
+}
+
+_cmdomen_paste_redraw() {
+  _cmdomen_sync_pastes
   region_highlight=( "${(@)region_highlight:#* memo=cmdomen-paste}" )
-  _cmdomen_paste='' _cmdomen_paste_badge=''
-  builtin printf '\e]6977;paste=off\e\\'
+  local token style=fg=183,bg=54,bold
+  local -i start
+  (( ${+NO_COLOR} )) && style=underline
+  for token in "${(@k)_cmdomen_pastes}"; do
+    start=$_cmdomen_paste_starts[$token]
+    region_highlight+=( "$start $(( start + ${#token} )) $style memo=cmdomen-paste" )
+  done
+  return 0
+}
+
+_cmdomen_clear_paste() {
+  _cmdomen_sync_pastes
+  local token span
+  local -a remove=()
+  for token in "${(@k)_cmdomen_pastes}"; do
+    remove+=( "$_cmdomen_paste_starts[$token]:$(( _cmdomen_paste_starts[$token] + ${#token} ))" )
+  done
+  _cmdomen_pastes=() _cmdomen_paste_starts=() _cmdomen_paste_counts=()
+  for span in "${(@On)remove}"; do _cmdomen_remove_span "${span%%:*}" "${span#*:}"; done
+  _cmdomen_paste_buffer=$BUFFER
+  region_highlight=( "${(@)region_highlight:#* memo=cmdomen-paste}" )
+  _cmdomen_report_paste
+  return 0
+}
+
+_cmdomen_step_paste() {
+  local token
+  local -i start end
+  for token in "${(@k)_cmdomen_pastes}"; do
+    start=$_cmdomen_paste_starts[$token]
+    end=$(( start + ${#token} ))
+    if (( $1 < 0 && CURSOR > start && CURSOR <= end )); then CURSOR=$start; return 0
+    elif (( $1 > 0 && CURSOR >= start && CURSOR < end )); then CURSOR=$end; return 0
+    fi
+  done
+  return 1
+}
+
+_cmdomen_backward_char() {
+  _cmdomen_sync_pastes
+  _cmdomen_step_paste -1 || zle .backward-char
+}
+
+_cmdomen_forward_char() {
+  _cmdomen_sync_pastes
+  _cmdomen_step_paste 1 || zle forward-char
+}
+
+_cmdomen_backward_delete() {
+  _cmdomen_sync_pastes
+  local token
+  for token in "${(@k)_cmdomen_pastes}"; do
+    if (( CURSOR == _cmdomen_paste_starts[$token] + ${#token} )); then
+      _cmdomen_remove_span "$_cmdomen_paste_starts[$token]" "$CURSOR"
+      _cmdomen_sync_pastes
+      return 0
+    fi
+  done
+  zle .backward-delete-char
+  _cmdomen_sync_pastes
+}
+
+_cmdomen_forward_delete() {
+  _cmdomen_sync_pastes
+  local token
+  for token in "${(@k)_cmdomen_pastes}"; do
+    if (( CURSOR == _cmdomen_paste_starts[$token] )); then
+      _cmdomen_remove_span "$CURSOR" "$(( CURSOR + ${#token} ))"
+      _cmdomen_sync_pastes
+      return 0
+    fi
+  done
+  zle .delete-char-or-list
+  _cmdomen_sync_pastes
+}
+
+_cmdomen_edit_widget() {
+  local original="_cmdomen_original_$WIDGET"
+  _cmdomen_sync_pastes
+  zle "$original" -- "$@"
+  _cmdomen_sync_pastes
+}
+
+_cmdomen_read_paste() {
+  emulate -L zsh
+  unsetopt multibyte
+  # The native reader converts each CR to LF before returning its text, losing
+  # the distinction between CRLF and an intentional blank line in --plain.
+  # Read the available bytes in batches; read -k also preserves ZLE's typeahead.
+  local chunk='' part
+  local -i count
+  local -a chunks=()
+  while true; do
+    count=$(( KEYS_QUEUED_COUNT + PENDING ))
+    (( count < 1 )) && count=1
+    (( count > 4096 )) && count=4096
+    IFS= builtin read -rsk "$count" part || return 1
+    chunk+=$part
+    if [[ $chunk == *$'\e[201~'* ]]; then
+      REPLY="${(j::)chunks}${chunk%%$'\e[201~'*}"
+      REPLY2=${chunk#*$'\e[201~'}
+      return 0
+    fi
+    if (( ${#chunk} >= 4096 )); then
+      chunks+=( "${chunk[1,-6]}" )
+      chunk=${chunk[-5,-1]}
+    fi
+  done
 }
 
 _cmdomen_bracketed_paste() {
   if [[ $CONTEXT != start ]]; then zle .bracketed-paste; return; fi
-  local pasted
-  zle .bracketed-paste pasted || return
+  _cmdomen_read_paste || return 0
+  local pasted=$REPLY
+  [[ -n $REPLY2 ]] && zle -U "$REPLY2"
   pasted=${pasted//$'\r\n'/$'\n'}
+  # ZLE's tty can swap CR/LF in bytes queued before read -k enters raw mode.
+  pasted=${pasted//$'\n\r'/$'\n'}
   pasted=${pasted//$'\r'/$'\n'}
-  if [[ $pasted != *$'\n'* && -z $_cmdomen_paste_badge ]]; then
+  _cmdomen_sync_pastes
+  if [[ $pasted != *$'\n'* || ${CMDOMEN_PASTE_REVIEW-} == 0 ]]; then
     CUTBUFFER=$pasted
     LBUFFER+=$pasted
+    _cmdomen_sync_pastes
     return 0
   fi
 
-  # The badge is display-only. The accept widget reveals the real text without evaluating it.
-  _cmdomen_paste+=$pasted
-  local breaks=${_cmdomen_paste//[^$'\n']/}
+  local breaks=${pasted//[^$'\n']/}
   local -i count=${#breaks}
-  [[ $_cmdomen_paste != *$'\n' ]] && (( ++count ))
-  local unit=lines
+  [[ $pasted != *$'\n' ]] && (( ++count ))
+  local unit=lines token base
+  local -i number=1 start
   (( count == 1 )) && unit=line
-  _cmdomen_paste_badge=" [$count $unit pasted] "
-  builtin printf '\e]6977;paste=on\e\\'
+  base="[$count $unit pasted]"
+  token=$base
+  while [[ $BUFFER == *"$token"* ]] || (( ${+_cmdomen_pastes[$token]} )); do
+    (( ++number ))
+    token="$base #$number"
+  done
+  LBUFFER+=$token
+  _cmdomen_sync_pastes
+  start=$(( CURSOR - ${#token} ))
+  _cmdomen_pastes[$token]=$pasted
+  _cmdomen_paste_starts[$token]=$start
+  _cmdomen_paste_counts[$token]=$count
+  _cmdomen_paste_buffer=$BUFFER
+  _cmdomen_report_paste
+  return 0
 }
 
 _cmdomen_review_or_accept() {
+  _cmdomen_sync_pastes
   if (( _cmdomen_ai_fd >= 0 )); then
     return 0
-  elif [[ -n $_cmdomen_paste_badge ]]; then
-    CUTBUFFER=$_cmdomen_paste
-    LBUFFER+=$_cmdomen_paste
-    _cmdomen_clear_paste
+  elif (( ${#_cmdomen_pastes} )); then
+    local token entry
+    local -i start end
+    local -a ordered=()
+    for token in "${(@k)_cmdomen_pastes}"; do ordered+=( "$_cmdomen_paste_starts[$token]:$token" ); done
+    for entry in "${(@On)ordered}"; do
+      token=${entry#*:}
+      start=$_cmdomen_paste_starts[$token]
+      end=$(( start + ${#token} ))
+      BUFFER="${BUFFER:0:$start}${_cmdomen_pastes[$token]}${BUFFER:$end}"
+    done
+    _cmdomen_pastes=() _cmdomen_paste_starts=() _cmdomen_paste_counts=()
+    _cmdomen_paste_buffer=$BUFFER
+    CURSOR=${#BUFFER}
+    _cmdomen_report_paste
   elif [[ $CONTEXT == start && $BUFFER == '# '* && $BUFFER != *$'\n'* ]]; then
     _cmdomen_ask_command
   else
@@ -301,13 +506,93 @@ _cmdomen_keep_session() {
   if [[ $CONTEXT == start && -z $BUFFER ]]; then
     zle -M 'Type exit to close this tab, or choose Exit CmdOmen in the command palette.'
   else
-    zle .delete-char-or-list
+    _cmdomen_forward_delete
   fi
 }
 
 _cmdomen_clear_output() {
   builtin printf '\e[3J\e]6977;clear=output\e\\'
   zle .clear-screen
+}
+
+_cmdomen_input_start() { CURSOR=0; }
+_cmdomen_input_end() { CURSOR=${#BUFFER}; }
+_cmdomen_delete_before() { _cmdomen_sync_pastes; LBUFFER=''; _cmdomen_sync_pastes; }
+_cmdomen_delete_after() { _cmdomen_sync_pastes; RBUFFER=''; _cmdomen_sync_pastes; }
+_cmdomen_insert_newline() { _cmdomen_sync_pastes; LBUFFER+=$'\n'; _cmdomen_sync_pastes; }
+
+# Prompt escapes are not cells. Strip nonprinting groups before expansion, then
+# strip the terminal escapes produced by %F/%K and other prompt attributes.
+_cmdomen_prompt_text() {
+  emulate -L zsh
+  setopt extendedglob
+  local prompt=$1
+  prompt=${prompt//\%\{([^\%]|\%[^\}])#\%\}/}
+  prompt=${(%%)prompt}
+  prompt=${prompt//$'\e'\[[0-\?]#[\ -\/]#[@-~]/}
+  REPLY=$prompt
+}
+
+# Return a zero-based BUFFER offset for a prompt-relative screen cell. Keeping
+# this independent of ZLE makes wrapping and wide glyphs testable without a UI.
+_cmdomen_input_offset() {
+  emulate -L zsh
+  local text=$1 prompt=$2 char
+  local -i columns=$3 target_row=$4 target_col=$5 row=0 col=0 index width
+  (( columns > 0 )) || columns=1
+  (( target_row < 0 )) && target_row=0
+  (( target_col < 0 )) && target_col=0
+  (( target_col >= columns )) && target_col=$(( columns - 1 ))
+  for char in "${(@s::)prompt}"; do
+    if [[ $char == $'\n' ]]; then (( ++row )); col=0; continue; fi
+    width=${(m)#char}
+    [[ $char == $'\t' ]] && width=$(( 8 - col % 8 ))
+    if (( col + width > columns )); then (( ++row )); col=0; fi
+    (( col += width, row += col / columns, col %= columns ))
+  done
+  REPLY=0
+  for (( index=0; index < ${#text}; ++index )); do
+    char=${text[index+1]}
+    if [[ $char == $'\n' ]]; then
+      if (( target_row <= row )); then REPLY=$index; return 0; fi
+      (( ++row )); col=0
+      continue
+    fi
+    width=${(m)#char}
+    [[ $char == $'\t' ]] && width=$(( 8 - col % 8 ))
+    if (( col + width > columns )); then
+      if (( target_row <= row )); then REPLY=$index; return 0; fi
+      (( ++row )); col=0
+    fi
+    if (( target_row < row || (target_row == row && target_col < col + width) )); then
+      REPLY=$index
+      return 0
+    fi
+    (( col += width, row += col / columns, col %= columns ))
+  done
+  REPLY=${#text}
+}
+
+_cmdomen_click_input() {
+  emulate -L zsh
+  [[ $CONTEXT == start ]] || return 0
+  local payload='' char
+  local -i index
+  for (( index=0; index < 20; ++index )); do
+    IFS= builtin read -rsk 1 -t 0.2 char || return 0
+    [[ $char == [RCG0-9] ]] || return 0
+    payload+=$char
+    if [[ $char == G ]]; then
+      [[ $payload =~ '^R([0-9]{1,6})C([0-9]{1,6})G$' ]] || return 0
+      local -i row=$(( 10#$match[1] )) col=$(( 10#$match[2] ))
+      _cmdomen_prompt_text "$PS1"
+      _cmdomen_input_offset "$BUFFER" "$REPLY" "$COLUMNS" "$row" "$col"
+      CURSOR=$REPLY
+      _cmdomen_step_paste 1 || true
+      return 0
+    fi
+  done
+  return 0
 }
 
 _cmdomen_report_cwd() {
@@ -457,41 +742,73 @@ add-zsh-hook precmd _cmdomen_before_prompt
 add-zsh-hook preexec _cmdomen_before_command
 add-zle-hook-widget line-init _cmdomen_line_init
 add-zle-hook-widget line-finish _cmdomen_line_finish
+add-zle-hook-widget line-pre-redraw _cmdomen_paste_redraw
 
 # Both front-ends and --plain use the same review-before-running AI widget.
 zle -A accept-line _cmdomen_original_accept
 zle -N accept-line _cmdomen_review_or_accept
 zle -N _cmdomen_interrupt
 zle -N _cmdomen_ai_read
+for _cmdomen_widget in input_start input_end delete_before delete_after insert_newline click_input; do
+  zle -N "_cmdomen_$_cmdomen_widget"
+done
+for _cmdomen_widget in self-insert self-insert-unmeta quoted-insert backward-kill-word backward-kill-line \
+    kill-word kill-line kill-whole-line yank yank-pop undo redo transpose-chars transpose-words; do
+  zle -A "$_cmdomen_widget" "_cmdomen_original_$_cmdomen_widget"
+  zle -N "$_cmdomen_widget" _cmdomen_edit_widget
+done
+unset _cmdomen_widget
+zle -N _cmdomen_backward_char
+zle -N _cmdomen_forward_char
+zle -N _cmdomen_backward_delete
+zle -N _cmdomen_forward_delete
+zle -N _cmdomen_dismiss
+zle -N bracketed-paste _cmdomen_bracketed_paste
+zle_bracketed_paste=($'\e[?2004h' $'\e[?2004l')
 for _cmdomen_keymap in emacs viins vicmd; do
   bindkey -M "$_cmdomen_keymap" '^C' _cmdomen_interrupt
+  bindkey -M "$_cmdomen_keymap" '^G' _cmdomen_dismiss
+  bindkey -M "$_cmdomen_keymap" $'\e[200~' bracketed-paste
+  bindkey -M "$_cmdomen_keymap" $'\e[D' _cmdomen_backward_char
+  bindkey -M "$_cmdomen_keymap" $'\eOD' _cmdomen_backward_char
+  bindkey -M "$_cmdomen_keymap" $'\e[C' _cmdomen_forward_char
+  bindkey -M "$_cmdomen_keymap" $'\eOC' _cmdomen_forward_char
+  bindkey -M "$_cmdomen_keymap" '^?' _cmdomen_backward_delete
+  bindkey -M "$_cmdomen_keymap" '^H' _cmdomen_backward_delete
+  bindkey -M "$_cmdomen_keymap" $'\e[3~' _cmdomen_forward_delete
+  bindkey -M "$_cmdomen_keymap" $'\e[1;9D' _cmdomen_input_start
+  bindkey -M "$_cmdomen_keymap" $'\e[1;9C' _cmdomen_input_end
+  bindkey -M "$_cmdomen_keymap" $'\e[1;3D' backward-word
+  bindkey -M "$_cmdomen_keymap" $'\e[1;3C' forward-word
+  bindkey -M "$_cmdomen_keymap" $'\eb' backward-word
+  bindkey -M "$_cmdomen_keymap" $'\ef' forward-word
+  bindkey -M "$_cmdomen_keymap" $'\e[3;9~' _cmdomen_delete_after
+  bindkey -M "$_cmdomen_keymap" $'\e[13;2u' _cmdomen_insert_newline
+  bindkey -M "$_cmdomen_keymap" $'\e[9999~' _cmdomen_click_input
+  bindkey -M "$_cmdomen_keymap" '^W' backward-kill-word
+  bindkey -M "$_cmdomen_keymap" '^U' backward-kill-line
+  bindkey -M "$_cmdomen_keymap" $'\e\x7f' backward-kill-word
+  bindkey -M "$_cmdomen_keymap" $'\e\x08' backward-kill-word
+  # CSI-u and modifyOtherKeys can encode Backspace as either DEL or BS.
+  for _cmdomen_backspace_code in 127 8; do
+    bindkey -M "$_cmdomen_keymap" $'\e['"${_cmdomen_backspace_code};3u" backward-kill-word
+    bindkey -M "$_cmdomen_keymap" $'\e[27;3;'"${_cmdomen_backspace_code}~" backward-kill-word
+    bindkey -M "$_cmdomen_keymap" $'\e['"${_cmdomen_backspace_code};9u" _cmdomen_delete_before
+    bindkey -M "$_cmdomen_keymap" $'\e[27;9;'"${_cmdomen_backspace_code}~" _cmdomen_delete_before
+  done
 done
-unset _cmdomen_keymap
+unset _cmdomen_keymap _cmdomen_backspace_code
 
 if (( _cmdomen_tui )); then
   setopt IGNORE_EOF
-  zle_bracketed_paste=($'\e[?2004h' $'\e[?2004l')
   zle -N _cmdomen_keep_session
   zle -N _cmdomen_clear_output
-  zle -N bracketed-paste _cmdomen_bracketed_paste
   for _cmdomen_keymap in emacs viins vicmd; do
     bindkey -M "$_cmdomen_keymap" '^D' _cmdomen_keep_session
     bindkey -M "$_cmdomen_keymap" '^L' _cmdomen_clear_output
     bindkey -M "$_cmdomen_keymap" $'\e[107;9u' _cmdomen_clear_output
-    bindkey -M "$_cmdomen_keymap" $'\e[200~' bracketed-paste
-    bindkey -M "$_cmdomen_keymap" '^W' backward-kill-word
-    bindkey -M "$_cmdomen_keymap" '^U' backward-kill-line
-    bindkey -M "$_cmdomen_keymap" $'\e\x7f' backward-kill-word
-    bindkey -M "$_cmdomen_keymap" $'\e\x08' backward-kill-word
-    # CSI-u and modifyOtherKeys can encode Backspace as either DEL or BS.
-    for _cmdomen_backspace_code in 127 8; do
-      bindkey -M "$_cmdomen_keymap" $'\e['"${_cmdomen_backspace_code};3u" backward-kill-word
-      bindkey -M "$_cmdomen_keymap" $'\e[27;3;'"${_cmdomen_backspace_code}~" backward-kill-word
-      bindkey -M "$_cmdomen_keymap" $'\e['"${_cmdomen_backspace_code};9u" backward-kill-line
-      bindkey -M "$_cmdomen_keymap" $'\e[27;9;'"${_cmdomen_backspace_code}~" backward-kill-line
-    done
   done
-  unset _cmdomen_keymap _cmdomen_backspace_code
+  unset _cmdomen_keymap
 fi
 
 # In the workspace, keep one inline provider so the hint matches what's on screen.

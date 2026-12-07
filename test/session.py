@@ -32,6 +32,7 @@ RIGHT_SIDEBAR = rb"\xe2\x94\x82(?:" + STYLE + rb")*  "
 
 class Terminal:
     def __init__(self, home, cwd, *args, dotdir=None, apple_terminal=False, extra_env=None):
+        self.plain = "--plain" in args
         env = {**os.environ, "HOME": str(home), "TERM": "xterm-256color"}
         for key in ("CMDOMEN_SESSION", "CMDOMEN_NATIVE_PROMPT", "CMDOMEN_SUGGEST_STYLE", "COLORTERM", "NO_COLOR", "TERM_PROGRAM", "ZDOTDIR"):
             env.pop(key, None)
@@ -65,7 +66,24 @@ class Terminal:
             os.waitpid(self.pid, 0)
 
     def send(self, data):
-        os.write(self.fd, data)
+        # A shell that echoes too much or stops consuming input must fail the
+        # test, rather than blocking the harness forever in os.write().
+        deadline = time.monotonic() + 5
+        os.set_blocking(self.fd, False)
+        try:
+            while data:
+                remaining = deadline - time.monotonic()
+                assert remaining > 0, f"PTY input stalled; received {self.pending[-1500:]!r}"
+                readable, writable, _ = select.select([self.fd], [self.fd], [], remaining)
+                if readable:
+                    self.read(0)
+                if writable:
+                    try:
+                        data = data[os.write(self.fd, data):]
+                    except BlockingIOError:
+                        pass
+        finally:
+            os.set_blocking(self.fd, True)
 
     def resize(self, rows, cols):
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -680,7 +698,7 @@ def editing_session(home, cwd):
         executed = home / "paste-ran"
         paste = b"# Comment\n" * 38 + b'echo paste-ran-marker; : >"$HOME/paste-ran"\n'
         shell.send(b"\x1b[200~" + paste + b"\x1b[201~")
-        shell.expect_frame_updates(rb"\x1b\[0;1;38;5;183;48;5;54m \[39 lines pasted\]", rb"Review paste")
+        shell.expect_frame_updates(rb"\x1b\[0;1;38;5;183;48;5;54m\[39 lines pasted\]", rb"Review paste")
         assert not executed.exists()
         shell.send(b"\r")
         shell.expect(rb"echo paste-ran-marker")
@@ -760,6 +778,289 @@ def delete_shortcuts(home, cwd):
     print("ok: single-character, word, and line deletion preserve the intended prompt text")
 
 
+def install_edit_probe(shell, home):
+    (home / "edit-probe.zsh").write_text(
+        "typeset -gi _cmdomen_test_tick=0\n"
+        "_cmdomen_test_state() {\n"
+        "  builtin printf '%s\\0%d\\0%s\\0%d\\0%s\\0' \"$BUFFER\" \"$CURSOR\" \"$KEYMAP\" "
+        "\"${#_cmdomen_pastes}\" \"${(j:|:)region_highlight}\" > \"$HOME/edit-state\"\n"
+        "  zle -M edit-state-ready-$(( ++_cmdomen_test_tick ))\n"
+        "}\n"
+        "zle -N _cmdomen_test_state\n"
+        "for map in emacs viins vicmd; do\n"
+        "  bindkey -M $map $'\\e[9998~' _cmdomen_test_state\n"
+        "  bindkey -M $map $'\\e[9997~' kill-whole-line\n"
+        "done\n"
+    )
+    shell.send(b'. "$HOME/edit-probe.zsh"; print -r -- probe-loaded-ok\r')
+    shell.expect(rb"(?:\r\n(?:\x1b\[[0-9;]*[A-Za-z])*|" + CLEAR_ROW + rb")probe-loaded-ok")
+    if shell.plain:
+        shell.expect(PROMPT)
+
+
+def edit_state(shell, home):
+    shell.send(b"\x1b[9998~")
+    shell.expect(rb"edit-state-ready-[0-9]+")
+    buffer, cursor, keymap, chips, highlight, _ = (home / "edit-state").read_bytes().split(b"\0")
+    return {"buffer": buffer.decode(), "cursor": int(cursor), "keymap": keymap.decode(),
+            "chips": int(chips), "highlight": highlight.decode()}
+
+
+def editing_protocol(home, cwd):
+    for mode in ((), ("--plain",)):
+        with Terminal(home, cwd, "--private", "--no-stats", *mode) as shell:
+            shell.expect(PROMPT)
+            install_edit_probe(shell, home)
+            for keymap in (b"emacs", b"viins"):
+                shell.send(b"bindkey -" + (b"e" if keymap == b"emacs" else b"v") + b"; print -r -- keymap-ready-ok\r")
+                shell.expect(rb"(?:\r\n(?:\x1b\[[0-9;]*[A-Za-z])*|" + CLEAR_ROW + rb")keymap-ready-ok")
+                text = "echo first\necho 界second"
+                shell.send("echo first".encode() + b"\x1b[13;2u" + "echo 界second".encode())
+                state = edit_state(shell, home)
+                assert state["buffer"] == text, state
+                assert state["cursor"] == len(text), state
+                shell.send(b"\x1b[1;9D")
+                assert edit_state(shell, home)["cursor"] == 0
+                shell.send(b"\x1b[1;9C")
+                assert edit_state(shell, home)["cursor"] == len(text)
+                shell.send(b"\x1b[1;3D")
+                assert edit_state(shell, home)["cursor"] == len("echo first\necho ")
+                shell.send(b"\x1b[1;3C")
+                assert edit_state(shell, home)["cursor"] == len(text)
+                shell.send(b"\x1bb")
+                assert edit_state(shell, home)["cursor"] == len("echo first\necho ")
+                shell.send(b"\x1bf\x15")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "echo first\n", state  # Ctrl+U remains per-line.
+                shell.send(b"echo kept\x1b[127;9u")
+                assert edit_state(shell, home)["buffer"] == ""
+                shell.send(b"first\x1b[13;2usecond\x1b[1;9D\x1b[3;9~")
+                assert edit_state(shell, home)["buffer"] == ""
+            shell.exit()
+    print("ok: whole-input movement/deletion, word movement and literal newlines in both front-ends and keymaps")
+
+
+def input_offsets():
+    cases = [
+        ("", "> ", 8, 0, 7, 0),
+        ("abc\ndef", "> ", 8, 0, 0, 0),
+        ("abc\ndef", "> ", 8, 0, 3, 1),
+        ("abc\ndef", "> ", 8, 0, 7, 3),
+        ("abc\ndef", "> ", 8, 1, 1, 5),
+        ("abc\ndef", "> ", 8, 99, 99, 7),
+        ("abcd界ef\nxy", "> ", 6, 0, 4, 2),
+        ("abcd界ef\nxy", "> ", 6, 1, 0, 4),
+        ("abcd界ef\nxy", "> ", 6, 1, 1, 4),
+        ("abcd界ef\nxy", "> ", 6, 1, 2, 5),
+        ("abcd界ef\nxy", "> ", 6, 1, 5, 7),
+        ("abcd界ef\nxy", "> ", 6, 2, 1, 9),
+        ("abc界d", "> ", 6, 0, 5, 3),  # Wide glyph wraps before the last cell.
+        ("abc界d", "> ", 6, 1, 1, 3),
+        ("a\u0301b", "> ", 8, 0, 3, 2),
+        ("abc", "head\n> ", 8, 0, 7, 0),
+        ("abc", "head\n> ", 8, 1, 4, 2),
+        ("abc", "界❯ ", 8, 0, 5, 1),
+        ("a\tb", "", 16, 0, 6, 1),
+        ("abc", "", 0, 2, 0, 2),
+    ]
+    integration = BIN.parent.parent / "shell" / "integration.zsh"
+    args = [str(value) for case in cases for value in case[:5]]
+    result = subprocess.run(["/bin/zsh", "-dfc", '''
+        _cmdomen_tui=1
+        source "$1" >/dev/null
+        shift
+        while (( $# )); do
+          _cmdomen_input_offset "$1" "$2" "$3" "$4" "$5"
+          print -r -- "$REPLY"
+          shift 5
+        done
+    ''', "test", str(integration), *args], capture_output=True, text=True, check=True)
+    actual = [int(line) for line in result.stdout.splitlines()]
+    assert actual == [case[5] for case in cases], (actual, cases, result.stderr)
+    result = subprocess.run(["/bin/zsh", "-dfc", '''
+        _cmdomen_tui=1
+        source "$1" >/dev/null
+        for prompt in '%F{116}go界%f ❯ ' $'%{\\e[31m%}go界%{\\e[0m%} ❯ '; do
+          _cmdomen_prompt_text "$prompt"
+          print -r -- "$REPLY"
+        done
+    ''', "test", str(integration)], capture_output=True, text=True, check=True)
+    assert result.stdout.splitlines() == ["go界 ❯ ", "go界 ❯ "], (result.stdout, result.stderr)
+    print("ok: prompt widths and input offsets cover wrapping, newlines, wide/combining glyphs and line ends")
+
+
+def click_input(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats", "--plain") as shell:
+        shell.expect(PROMPT)
+        install_edit_probe(shell, home)
+        shell.command(b"PROMPT='%F{116}> %f'; RPROMPT=''; COLUMNS=6")
+        shell.send("abcd界ef".encode() + b"\x1b[13;2uxy")
+        for row, col, expected in ((0, 4, 2), (1, 1, 4), (1, 2, 5), (1, 5, 7), (2, 1, 9), (99, 5, 10)):
+            shell.send(f"\x1b[9999~R{row}C{col}G".encode())
+            state = edit_state(shell, home)
+            assert state["cursor"] == expected, (row, col, state)
+        shell.send(b"\x1b[9999~R1X")
+        assert edit_state(shell, home)["cursor"] == 10
+        shell.send(b"\x1b[9999~R1C")
+        shell.read(0.3)  # An incomplete packet must release ZLE after its per-character timeout.
+        assert edit_state(shell, home)["cursor"] == 10
+        shell.send(b"\x1b[1;9D\x1b[3;9~")
+        shell.exit()
+    print("ok: click protocol positions the real ZLE cursor in wrapped multiline input with a wide glyph")
+
+
+def paste_chips(home, cwd):
+    paste = b"# fixture\n" * 60
+    token = "[60 lines pasted]"
+    for mode in ((), ("--plain",)):
+        with Terminal(home, cwd, "--private", "--no-stats", *mode) as shell:
+            shell.expect(PROMPT)
+            install_edit_probe(shell, home)
+
+            def stage(text=paste):
+                shell.send(b"\x1b[200~" + text + b"\x1b[201~")
+
+            for keymap in (b"e", b"v"):
+                shell.send(b"bindkey -" + keymap + b"; print -r -- chip-keymap-ready\r")
+                shell.expect(rb"(?:\r\n(?:\x1b\[[0-9;]*[A-Za-z])*|" + CLEAR_ROW + rb")chip-keymap-ready")
+                stage()
+                state = edit_state(shell, home)
+                assert state["buffer"] == token and state["cursor"] == len(token), state
+                assert state["chips"] == 1, state
+                shell.send(b"\x7f")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "" and state["chips"] == 0, state
+
+                shell.send(b"typed ")
+                stage()
+                shell.send(b"\x1b[1;9D")
+                assert edit_state(shell, home)["cursor"] == 0
+                shell.send(b"\x1b[1;9C")
+                assert edit_state(shell, home)["cursor"] == len("typed " + token)
+                shell.send(b"\x1b[D")
+                assert edit_state(shell, home)["cursor"] == len("typed ")
+                shell.send(RIGHT)
+                assert edit_state(shell, home)["cursor"] == len("typed " + token)
+                stage()
+                state = edit_state(shell, home)
+                assert state["buffer"] == "typed " + token + token + " #2", state
+                assert state["chips"] == 2, state
+                shell.send(b"\x7f")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "typed " + token and state["chips"] == 1, state
+                shell.send(b"\x1b[127;9u")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "" and state["chips"] == 0, state
+
+                stage()
+                shell.send(b"suffix\x1b[1;9D\x1b[3~")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "suffix" and state["cursor"] == 0 and state["chips"] == 0, state
+                shell.send(b"\x1b[3;9~")
+                stage()
+                shell.send(b"\x1b[1;9D\x1b[3;9~")
+                assert edit_state(shell, home)["chips"] == 0
+
+                shell.send(b"kept\x1b[13;2uprefix ")
+                stage()
+                shell.send(b"\x15")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "kept\n" and state["chips"] == 0, state
+                shell.send(b"\x1b[127;9u")
+                for key in (b"\x17", b"\x1b[9997~"):
+                    stage()
+                    shell.send(key)
+                    state = edit_state(shell, home)
+                    assert state["buffer"] == "" and state["chips"] == 0, (key, state)
+
+                shell.send(b"before ")
+                stage(b"first\nsecond")
+                shell.send(b" between ")
+                stage(b"third\nfourth")
+                stage(b" after")  # Single-line pastes remain literal even beside chips.
+                shell.send(b"\r")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "before first\nsecond between third\nfourth after", state
+                assert state["cursor"] == len(state["buffer"]) and state["chips"] == 0, state
+                shell.send(b"\x1b[127;9u")
+
+                shell.send(b"kept ")
+                stage()
+                stage()
+                shell.send(b"\x07")
+                state = edit_state(shell, home)
+                assert state["buffer"] == "kept " and state["chips"] == 0, state
+                shell.send(b"\x15")
+
+            shell.send(b"bindkey -e; print -r -- chip-edit-ready\r")
+            shell.expect(rb"(?:\r\n(?:\x1b\[[0-9;]*[A-Za-z])*|" + CLEAR_ROW + rb")chip-edit-ready")
+            stage()
+            shell.send(b"\x02X")  # A non-atomic movement can enter a chip; editing discards its remnants.
+            shell.expect(rb"Paste discarded")
+            state = edit_state(shell, home)
+            assert state["buffer"] == "X" and state["chips"] == 0, state
+            shell.send(b"\x15")
+
+            executed = home / ("paste-plain-ran" if mode else "paste-tui-ran")
+            text = b"# review\n: > " + str(executed).encode() + b"; printf '%s\\n' paste-chip-ran"
+            stage(text)
+            assert not executed.exists()
+            shell.send(b"\r")
+            assert edit_state(shell, home)["buffer"] == text.decode()
+            assert not executed.exists(), "first Enter must only expand chips"
+            shell.send(b"\r")
+            shell.expect(rb"(?:\r\n(?:\x1b\[[0-9;]*[A-Za-z])*|" + CLEAR_ROW + rb")paste-chip-ran")
+            assert executed.exists(), "second Enter must run the reviewed input"
+            shell.exit()
+    print("ok: 60-line chips, atomic keys, several pastes, broken-chip cleanup and two-step Enter in both keymaps/front-ends")
+
+
+def paste_options(home, cwd):
+    with Terminal(home, cwd, "--private", "--no-stats", "--plain", extra_env={"NO_COLOR": "1"}) as shell:
+        shell.expect(PROMPT)
+        install_edit_probe(shell, home)
+        shell.command(b"PROMPT='> '; RPROMPT=''")
+        shell.send(b"\x1b[200~first\nsecond\x1b[201~")
+        shell.expect(rb"\[2 lines pasted\]")
+        state = edit_state(shell, home)
+        assert "underline memo=cmdomen-paste" in state["highlight"], state
+        shell.send(b"\x1b[9999~R0C5G")
+        assert edit_state(shell, home)["cursor"] == len("[2 lines pasted]")
+        shell.send(b"\x07[2 lines pasted]\x1b[200~first\nsecond\x1b[201~")
+        state = edit_state(shell, home)
+        assert state["buffer"] == "[2 lines pasted][2 lines pasted] #2" and state["chips"] == 1, state
+        shell.send(b"\x1b[127;9u")
+        shell.exit()
+    with Terminal(home, cwd, "--private", "--no-stats", "--plain", extra_env={"CMDOMEN_PASTE_REVIEW": "0"}) as shell:
+        shell.expect(PROMPT)
+        install_edit_probe(shell, home)
+        shell.send(b"\x1b[200~first\r\nsecond\x1b[201~")
+        state = edit_state(shell, home)
+        assert state["buffer"] == "first\nsecond" and state["chips"] == 0, state
+        shell.send(b"\x1b[127;9u")
+        shell.exit()
+    print("ok: NO_COLOR chips, click-to-chip-end, literal-token collisions and CMDOMEN_PASTE_REVIEW=0")
+
+
+def paste_reading(home, cwd):
+    text = ("界" * 1365 + "\nlast\n\nline").encode()
+    for mode in ((), ("--plain",)):
+        with Terminal(home, cwd, "--private", "--no-stats", *mode) as shell:
+            shell.expect(PROMPT)
+            install_edit_probe(shell, home)
+            shell.send(b"\x1b[200~" + text[:4096])
+            shell.send(text[4096:] + b"\x1b[20")
+            shell.send("1~Ωafter".encode())
+            state = edit_state(shell, home)
+            assert state["buffer"] == "[4 lines pasted]Ωafter" and state["chips"] == 1, state
+            shell.send(b"\r")
+            state = edit_state(shell, home)
+            assert state["buffer"] == text.decode() + "Ωafter" and state["chips"] == 0, state
+            shell.send(b"\x1b[127;9u")
+            shell.exit()
+    print("ok: raw paste batches preserve UTF-8, blank lines, split end markers and trailing input")
+
+
 with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     root = Path(folder).resolve()
     home, first, second, dotdir = (root / name for name in ("home", "first", "second", "dot dir"))
@@ -782,24 +1083,37 @@ with tempfile.TemporaryDirectory(prefix="cmdomen-pty-") as folder:
     (first / "release notes;2026").mkdir()
     (first / "README").touch()
     (home / "development").mkdir()
-    private_package_history(home, first)
-    delete_shortcuts(home, first)
-    workspace_scroll(home, first)
-    editing_session(home, first)
-    clear_workspace(home, first)
-    private_session(home, first, history)
-    regular_session(home, first, dotdir)
-    workspace_session(home, first)
-    workspace_tabs(home, first)
-    palette_control(home, first)
-    mouse_program(home, first)
-    background_resize(home, first)
-    bootstrap_recovery(home, first)
-    ai_tasks_workspace(home, first)
-    vim_mouse(home, first)
-    palette_exit(home, first)
-    for mode in ((), ("--plain",)):
-        with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
-            shell.expect(PROMPT)
-            assert shell.disconnect() in (0, 1, -signal.SIGHUP, 128 + signal.SIGHUP)
-    print("ok: closing the terminal stops CmdOmen")
+    selected = set(filter(None, os.environ.get("CMDOMEN_PTY_ONLY", "").split(",")))
+    checks = [
+        (input_offsets, ()),
+        (editing_protocol, (home, first)),
+        (click_input, (home, first)),
+        (paste_chips, (home, first)),
+        (paste_options, (home, first)),
+        (paste_reading, (home, first)),
+        (private_package_history, (home, first)),
+        (delete_shortcuts, (home, first)),
+        (workspace_scroll, (home, first)),
+        (editing_session, (home, first)),
+        (clear_workspace, (home, first)),
+        (private_session, (home, first, history)),
+        (regular_session, (home, first, dotdir)),
+        (workspace_session, (home, first)),
+        (workspace_tabs, (home, first)),
+        (palette_control, (home, first)),
+        (mouse_program, (home, first)),
+        (background_resize, (home, first)),
+        (bootstrap_recovery, (home, first)),
+        (ai_tasks_workspace, (home, first)),
+        (vim_mouse, (home, first)),
+        (palette_exit, (home, first)),
+    ]
+    for check, args in checks:
+        if not selected or check.__name__ in selected:
+            check(*args)
+    if not selected or "disconnect" in selected:
+        for mode in ((), ("--plain",)):
+            with Terminal(home, first, "--private", "--no-stats", *mode) as shell:
+                shell.expect(PROMPT)
+                assert shell.disconnect() in (0, 1, -signal.SIGHUP, 128 + signal.SIGHUP)
+        print("ok: closing the terminal stops CmdOmen")

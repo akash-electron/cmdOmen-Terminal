@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import xterm from '@xterm/headless';
 import { createTheme, enterScreen, leaveScreen, paint, terminalLine } from '../lib/display.js';
-import { layout, readDirectory, readHint, tabShelf, workspaceLines } from '../lib/workbench.js';
+import { layout, readDirectory, readHint, readPaste, tabShelf, workspaceLines } from '../lib/workbench.js';
 
 test('the workbench fits the host and preserves a real terminal at small sizes', () => {
   for (const [cols, rows] of [[2, 1], [6, 4], [31, 8], [32, 5], [32, 6], [42, 10], [76, 12], [99, 9], [100, 8], [100, 9], [180, 32]]) {
@@ -170,6 +170,28 @@ test('hint metadata accepts bounded plain text and rejects terminal controls', (
   assert.equal(readHint('hint=folder|4|3|Open directory'), null);
   assert.equal(readHint('hint=folder|1|3|\x1b[2J'), null);
   assert.equal(readHint('hint=folder|1|3|' + 'a'.repeat(65)), null);
+});
+
+test('paste metadata validates counts and the notice describes editable chips', () => {
+  assert.deepEqual(readPaste('paste=on|60'), { pending: true, lines: 60 });
+  assert.deepEqual(readPaste('paste=on|1'), { pending: true, lines: 1 });
+  assert.deepEqual(readPaste('paste=on|1000000'), { pending: true, lines: 1000000 });
+  assert.deepEqual(readPaste('paste=on'), { pending: true, lines: 0 });
+  assert.deepEqual(readPaste('paste=off'), { pending: false, lines: 0 });
+  for (const data of ['paste=on|0', 'paste=on|-1', 'paste=on|01', 'paste=on|1.5', 'paste=on|1000001',
+    'paste=on|9999999999999', 'paste=on|60\x1b', 'paste=off|1', 'paste=on|1\n', 'other']) {
+    assert.equal(readPaste(data), null, data);
+  }
+  const size = layout(180, 24);
+  const screen = new xterm.Terminal({ allowProposedApi: true, cols: size.terminalCols, rows: size.terminalRows });
+  try {
+    const lines = workspaceLines({ size, screen, atPrompt: true, pastePending: true, pasteLines: 60 });
+    assert.match(lines.at(-2), /60 lines pasted\. Enter to review; Backspace removes a chip/);
+    assert.match(lines.at(-1), /Enter Review paste.*Backspace Remove chip.*Ctrl\+G Discard all/);
+    assert.ok(lines.every((line) => line.length === size.cols));
+  } finally {
+    screen.dispose();
+  }
 });
 
 test('frames only paint rows that changed', () => {
