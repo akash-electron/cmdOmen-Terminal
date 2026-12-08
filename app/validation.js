@@ -35,7 +35,7 @@ const schema = {
   session: { restoreTabs: 'boolean' },
   general: { quake: 'boolean', quakeShortcut: 'string' },
   ai: {
-    backend: ['opencode-agentrouter', 'openai'], cliCommand: 'string', cliModel: 'string', baseURL: 'string', model: 'string',
+    backend: ['opencode-agentrouter', 'opencode', 'claude-code', 'codex', 'gemini', 'custom', 'openai'], cliCommand: 'string', cliModel: 'string', baseURL: 'string', model: 'string',
     api: ['chat', 'responses'], timeoutMs: [1000, 300000],
   },
 };

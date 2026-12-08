@@ -10,7 +10,7 @@ const root = mkdtempSync(join(tmpdir(), 'cmdomen-ai-'));
 process.env.XDG_CONFIG_HOME = root;
 process.env.CMDOMEN_AI_KEY = 'fixture-secret';
 const { saveConfig } = await import('../lib/config.js');
-const { complete, stream, explainError, suggestCommand, listModels, testConnection, parseCommand, getApiKey, setApiKey, cliEventText, sseText } = await import('../lib/ai.js');
+const { complete, stream, explainError, suggestCommand, listModels, testConnection, parseCommand, getApiKey, setApiKey, cliEventText, sseText, claudeEventText, codexEventText, cliCommand, CLI_BACKENDS } = await import('../lib/ai.js');
 after(() => rmSync(root, { recursive: true, force: true }));
 
 test('command parsing strips fences, falls back to the first line and rejects multiline/control commands', () => {
@@ -21,6 +21,21 @@ test('command parsing strips fences, falls back to the first line and rejects mu
   assert.equal(cliEventText({ type: 'step_start' }), '');
   assert.equal(sseText({ type: 'response.output_text.delta', delta: 'a' }, 'responses'), 'a');
   assert.equal(sseText({ choices: [{ delta: { content: 'b' } }] }, 'chat'), 'b');
+});
+
+test('CLI presets parse Claude Code and Codex events and replace stale default commands', () => {
+  const state = {};
+  assert.equal(claudeEventText({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'O' } } }, state), 'O');
+  assert.equal(claudeEventText({ type: 'assistant', message: { content: [{ type: 'text', text: 'OK' }] } }, state), '');
+  assert.equal(claudeEventText({ type: 'result', result: 'OK' }, state), '');
+  assert.equal(claudeEventText({ type: 'result', result: 'OK' }, {}), 'OK');
+  assert.equal(codexEventText({ type: 'item.completed', item: { type: 'agent_message', text: 'hi' } }), 'hi');
+  assert.equal(codexEventText({ type: 'error', message: 'Reconnecting' }), '');
+  assert.equal(cliCommand({ backend: 'claude-code', cliCommand: 'opencode-agentrouter' }), 'claude');
+  assert.equal(cliCommand({ backend: 'claude-code', cliCommand: '/opt/claude' }), '/opt/claude');
+  assert.deepEqual(CLI_BACKENDS['claude-code'].args('haiku', 'p').slice(-4), ['--model', 'haiku', '--', 'p']);
+  assert.equal(CLI_BACKENDS.codex.args('', 'p').includes('read-only'), true);
+  assert.ok(CLI_BACKENDS['claude-code'].models.includes('opus'));
 });
 
 test('OpenAI chat and responses SSE stream across split reads, with headers, models and bounded error context', async (t) => {
@@ -104,6 +119,8 @@ test('CLI backend resolves a fake executable on login PATH, uses argv and JSON e
   assert.deepEqual(args.slice(0, 7), ['--log-level', 'error', 'run', '--format', 'json', '--model', 'fixture/model']);
   assert.match(args.at(-1), /\$\(touch SHOULD_NOT_RUN\)/);
   assert.deepEqual(await listModels(), ['fixture/model']);
+  assert.ok((await listModels(undefined, 'claude-code')).includes('sonnet'));
+  await assert.rejects(listModels(undefined, 'nope'), /Unknown AI backend/);
   process.env.CMDOMEN_TEST_SLOW = '1';
   unlinkSync(pidFile);
   const controller = new AbortController();

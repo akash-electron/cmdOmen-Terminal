@@ -20,13 +20,20 @@ Cmd+F opens terminal search with regex, case, and whole-word modes, highlighted 
 
 ## AI setup
 
-Open **Settings → AI**. The default backend is your installed **opencode-agentrouter** CLI. The app resolves it through your login shell so Finder launches can find Homebrew and user-installed tools. Set the CLI command if needed and use your configured model, such as `xingchiapi/gpt-6.1-sol`. The application does not impersonate another client or add client identity headers.
+Pick the backend and model from the pill next to **Send** in the Ask AI panel: tabs switch backends, the search box filters models (or takes any model name), and ↑/↓/Enter/Tab/Esc work from the keyboard. Choosing a model saves it. The same options live in **Settings → AI**:
+
+- **OpenCode (AgentRouter / XingchiAPI)**: the default. Runs `opencode-agentrouter`; a blank model uses `xingchiapi/gpt-6.1-sol`.
+- **OpenCode**, **Claude Code** (`claude -p`, tools off), **Codex CLI** (`codex exec`, read-only sandbox; needs `codex login`), **Gemini CLI**.
+- **Custom CLI**: any command that takes the prompt as its last argument and prints the answer.
+- **OpenAI-compatible API**: any `/v1` endpoint (XingchiAPI, OpenRouter, Ollama). The key is saved in Keychain.
+
+CLIs are resolved and run with your login-shell PATH, so Finder launches can find Homebrew, `~/.local/bin` and `~/.opencode/bin` tools (wrappers such as `opencode-agentrouter` that run `opencode` no longer exit 127). Provider errors such as an unsupported model are shown in the panel. The application does not impersonate another client or add client identity headers.
 
 For an **OpenAI-compatible API**, choose that backend, enter its base URL and model, choose Chat completions or Responses, and save the API key. Keys are stored in macOS Keychain under service `cmdOmen`, account `ai-api-key`; the UI receives only a masked suffix. `CMDOMEN_AI_KEY` overrides Keychain when set in the launch environment. Keys are never written to config or browser storage. **Fetch models** and **Test connection** use the configured backend.
 
 Cmd+I opens chat. Context chips let you include the current directory, branch, last completed command block, or selected text. Answers render safe Markdown. **Insert** puts code into the active shell without submitting it. Multiline code is staged for review. A failed block's **Explain** button sends its command, exit code, and the last 6,000 characters of its output to the configured assistant, with an Insert action on its suggested fix.
 
-**Ask AI to do it** creates a numbered plan. Every command has its own **Run**, **Edit**, and **Skip** actions. Nothing runs automatically. Commands that appear destructive show a red warning and require typing `run`; this check is also enforced in the main process. Review every command: pattern matching cannot determine every command's consequences. AI chat stays in memory and can be cleared from Privacy settings. Network requests happen in the main process; the renderer has no network access.
+**Do it** (Ask AI to do it) creates a numbered plan. Every command has its own **Run**, **Edit**, and **Skip** actions. Nothing runs automatically. Commands that appear destructive show a red warning and require typing `run`; this check is also enforced in the main process. Review every command: pattern matching cannot determine every command's consequences. AI chat stays in memory and can be cleared from Privacy settings. Network requests happen in the main process; the renderer has no network access.
 
 ## Project tools and terminal behavior
 

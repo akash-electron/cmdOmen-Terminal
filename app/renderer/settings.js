@@ -75,16 +75,28 @@ export function createSettings(boot) {
       field(form, 'Notify after this many seconds', 'terminal', 'notifyAfterSeconds', { type: 'number', min: 0, max: 3600, help: 'Only when the command finishes in the background.' });
     }
     if (name === 'AI') {
-      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [['opencode-agentrouter', 'opencode-agentrouter'], ['openai', 'OpenAI-compatible API']] });
+      // Keep in step with CLI_BACKENDS in lib/ai.js.
+      const presets = {
+        'opencode-agentrouter': ['opencode-agentrouter', 'xingchiapi/gpt-6.1-sol', 'OpenCode (AgentRouter / XingchiAPI)', 'provider/model, e.g. xingchiapi/gpt-6.1-sol or agentrouter/gpt-6.2-sol'],
+        opencode: ['opencode', '', 'OpenCode', 'provider/model from `opencode models`; blank uses its default'],
+        'claude-code': ['claude', '', 'Claude Code', 'sonnet, opus, haiku or a full model id; blank uses its default'],
+        codex: ['codex', '', 'Codex CLI', 'Needs `codex login`. Blank uses its default model'],
+        gemini: ['gemini', '', 'Gemini CLI', 'Blank uses its default model'],
+        custom: ['', '', 'Custom CLI (plain text)', 'The prompt is passed as the last argument; stdout is shown as the answer'],
+      };
+      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [...Object.entries(presets).map(([value, item]) => [value, item[2]]), ['openai', 'OpenAI-compatible API (XingchiAPI, OpenRouter, Ollama…)']] });
       const cli = el('div', 'settings-group');
-      field(cli, 'CLI command', 'ai', 'cliCommand', { fallback: 'opencode-agentrouter' });
-      field(cli, 'CLI model', 'ai', 'cliModel', { fallback: 'xingchiapi/gpt-6.1-sol', help: 'Use the provider and model configured in your installed CLI.' });
-      if (!config.ai.cliModel) cli.querySelector('[data-key="cliModel"]').value = 'xingchiapi/gpt-6.1-sol';
+      const command = field(cli, 'CLI command', 'ai', 'cliCommand', { fallback: 'opencode-agentrouter' });
+      const cliModel = field(cli, 'CLI model', 'ai', 'cliModel', { help: 'Blank uses the default for this backend.' });
+      const cliHelp = cliModel.parentElement?.querySelector('small');
+      cliModel.setAttribute('list', 'ai-cli-models');
+      const cliModels = el('datalist'); cliModels.id = 'ai-cli-models'; cli.append(cliModels);
+      cli.append(button('Fetch models', async () => { await save(form); const values = await window.omen.ai.models({ refresh: true }); cliModels.replaceChildren(...values.map((value) => { const node = el('option'); node.value = value; return node; })); status.textContent = values.length ? `${values.length} models available` : 'Type a model name for this CLI.'; }));
       const api = el('div', 'settings-group');
       field(api, 'Base URL', 'ai', 'baseURL', { placeholder: 'https://api.example.com/v1' });
       const model = field(api, 'Model', 'ai', 'model'); model.setAttribute('list', 'ai-models');
       const models = el('datalist'); models.id = 'ai-models'; api.append(models);
-      api.append(button('Fetch models', async () => { await save(form); const values = await window.omen.ai.models(); models.replaceChildren(...values.map((value) => { const node = el('option'); node.value = value; return node; })); status.textContent = values.length ? `${values.length} models available` : 'This backend does not list models.'; }));
+      api.append(button('Fetch models', async () => { await save(form); const values = await window.omen.ai.models({ refresh: true }); models.replaceChildren(...values.map((value) => { const node = el('option'); node.value = value; return node; })); status.textContent = values.length ? `${values.length} models available` : 'This backend does not list models.'; }));
       field(api, 'API format', 'ai', 'api', { choices: [['chat', 'Chat completions'], ['responses', 'Responses API']] });
       const keyLabel = el('label', 'field'); keyLabel.append(el('span', '', 'API key'));
       const key = el('input'); key.type = 'password'; key.autocomplete = 'new-password'; key.placeholder = 'Saved in macOS Keychain'; keyLabel.append(key);
@@ -92,7 +104,17 @@ export function createSettings(boot) {
       window.omen.ai.key().then((mask) => { keyStatus.textContent = mask || 'No key saved'; }).catch((error) => { keyStatus.textContent = error.message; });
       api.append(keyLabel, button('Save API key', async () => { const mask = await window.omen.ai.key({ key: key.value }); key.value = ''; keyStatus.textContent = mask; toast('API key saved in Keychain'); }));
       form.append(cli, api);
-      function backendChanged() { cli.hidden = backend.value !== 'opencode-agentrouter'; api.hidden = backend.value !== 'openai'; }
+      const defaults = new Set(Object.values(presets).map((item) => item[0]).filter(Boolean));
+      function backendChanged(event) {
+        const preset = presets[backend.value];
+        cli.hidden = !preset; api.hidden = backend.value !== 'openai';
+        if (!preset) return;
+        // Switching backends swaps a leftover default command for the new one.
+        if (event && (!command.value || defaults.has(command.value))) { command.value = preset[0]; cliModel.value = ''; }
+        command.placeholder = preset[0] || 'my-ai-cli';
+        cliModel.placeholder = preset[1] || 'default';
+        if (cliHelp) cliHelp.textContent = preset[3];
+      }
       backend.addEventListener('change', backendChanged); backendChanged();
       field(form, 'Timeout (milliseconds)', 'ai', 'timeoutMs', { type: 'number', min: 1000, max: 300000 });
       form.append(button('Test connection', async (event) => {

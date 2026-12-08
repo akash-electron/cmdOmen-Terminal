@@ -35,6 +35,123 @@ export function renderMarkdown(root, text, insert) {
   flush();
 }
 
+// Keep in step with CLI_BACKENDS in lib/ai.js: [id, tab label, full name, model used when blank].
+export const AI_BACKENDS = [
+  ['opencode-agentrouter', 'XingchiAPI', 'XingchiAPI / AgentRouter', 'xingchiapi/gpt-6.1-sol'],
+  ['claude-code', 'Claude', 'Claude Code', ''],
+  ['opencode', 'OpenCode', 'OpenCode', ''],
+  ['codex', 'Codex', 'Codex CLI', ''],
+  ['gemini', 'Gemini', 'Gemini CLI', ''],
+  ['custom', 'Custom', 'Custom CLI', ''],
+  ['openai', 'API', 'OpenAI-compatible API', ''],
+];
+const backendInfo = (id) => AI_BACKENDS.find(([value]) => value === id) || AI_BACKENDS[0];
+const modelKey = (backend) => backend === 'openai' ? 'model' : 'cliModel';
+const shortModel = (id) => id.slice(id.indexOf('/') + 1);
+const aliasDetail = { fable: 'Latest Fable · most capable', opus: 'Latest Opus', sonnet: 'Latest Sonnet · balanced', haiku: 'Latest Haiku · fastest' };
+
+// A compact pill in the composer opens a searchable popover: backend tabs on top,
+// models grouped by provider below. Choosing a model saves backend and model together.
+function createModelPicker(anchor) {
+  const pill = el('button', 'model-pill'); pill.type = 'button';
+  pill.setAttribute('aria-haspopup', 'listbox'); pill.setAttribute('aria-expanded', 'false');
+  const pillText = el('span', 'model-pill-text', 'Model'); pill.append(icon('spark'), pillText, icon('down'));
+  const pop = el('div', 'model-popover'); pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Choose AI model');
+  const tabs = el('div', 'model-tabs'); tabs.setAttribute('role', 'tablist');
+  const search = el('input', 'model-search'); search.placeholder = 'Search models…'; search.setAttribute('aria-label', 'Search models'); search.autocomplete = 'off'; search.spellcheck = false;
+  const list = el('div', 'model-list'); list.setAttribute('role', 'listbox');
+  const footer = el('div', 'model-footer');
+  const note = el('span', 'muted');
+  const refresh = button('Refresh', () => load(true), { glyph: 'refresh' });
+  footer.append(note, refresh);
+  pop.append(tabs, search, list, footer); anchor.append(pop);
+  let config = {}; let viewing = 'opencode-agentrouter'; let models = []; let active = 0; let loading = 0; let failure = '';
+  for (const [id, label] of AI_BACKENDS) {
+    const tab = button(label, () => { viewing = id; search.value = ''; load(); search.focus(); });
+    tab.dataset.backend = id; tab.setAttribute('role', 'tab'); tabs.append(tab);
+  }
+  function label() {
+    const backend = config.backend || 'opencode-agentrouter';
+    const chosen = config[modelKey(backend)] || backendInfo(backend)[3];
+    pillText.textContent = chosen ? shortModel(chosen) : backendInfo(backend)[1];
+    pill.title = `${backendInfo(backend)[2]} · ${chosen || 'default model'}`;
+  }
+  function items() {
+    const query = search.value.trim().toLowerCase();
+    const fallback = backendInfo(viewing)[3];
+    const rows = [{ id: '', name: 'Default', detail: fallback || 'from the CLI configuration', group: '' }];
+    for (const id of models) rows.push({ id, name: shortModel(id), detail: aliasDetail[id] || '', group: id.includes('/') ? id.slice(0, id.indexOf('/')) : '' });
+    // A typed name that is not listed can still be used, e.g. a new model id.
+    if (query && !models.some((id) => id.toLowerCase() === query)) rows.push({ id: search.value.trim(), name: search.value.trim(), detail: 'Use this model name', group: '', custom: true });
+    return rows.filter((row) => row.custom || !query || `${row.id} ${row.name} ${row.detail}`.toLowerCase().includes(query));
+  }
+  function render() {
+    for (const tab of tabs.children) tab.setAttribute('aria-selected', String(tab.dataset.backend === viewing));
+    const current = viewing === config.backend ? config[modelKey(viewing)] || '' : null;
+    const rows = items(); active = Math.min(active, Math.max(0, rows.length - 1));
+    const nodes = []; let group = null;
+    rows.forEach((row, index) => {
+      if (row.group !== group && row.group) nodes.push(el('div', 'model-group', row.group));
+      group = row.group;
+      const option = el('button', 'model-option'); option.type = 'button'; option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(current === row.id)); option.classList.toggle('active', index === active);
+      const check = el('span', 'model-check'); if (current === row.id) check.append(icon('check'));
+      const text = el('span', 'model-option-text'); text.append(el('span', 'model-name', row.name)); if (row.detail) text.append(el('span', 'model-detail muted', row.detail));
+      option.append(check, text);
+      option.addEventListener('mousemove', () => { if (active !== index) { active = index; for (const node of list.querySelectorAll('.model-option')) node.classList.toggle('active', node === option); } });
+      option.addEventListener('click', () => choose(row.id));
+      nodes.push(option);
+    });
+    if (loading) nodes.push(el('p', 'model-empty muted shimmer-text', 'Loading models…'));
+    else if (failure) nodes.push(el('p', 'model-empty danger', failure));
+    else if (rows.length === 1 && !models.length && !search.value) nodes.push(el('p', 'model-empty muted', 'This backend has no model list. Type a model name above.'));
+    list.replaceChildren(...nodes);
+    note.textContent = loading ? '' : models.length ? `${models.length} models` : '';
+    list.querySelector('.model-option.active')?.scrollIntoView({ block: 'nearest' });
+  }
+  async function load(refreshing = false) {
+    const ticket = ++loading === 0 ? ++loading : loading; failure = ''; models = []; active = 0; render();
+    try {
+      const result = await window.omen.ai.models({ backend: viewing, refresh: refreshing });
+      if (ticket === loading) models = result;
+    } catch (error) { if (ticket === loading) failure = error.message; }
+    if (ticket === loading) { loading = 0; render(); }
+  }
+  async function choose(id) {
+    close();
+    const patch = { backend: viewing, [modelKey(viewing)]: id };
+    config = { ...config, ...patch }; label();
+    try { config = (await window.omen.settings.save({ ai: patch })).ai || config; label(); }
+    catch (error) { showError(error); }
+  }
+  function open() {
+    viewing = config.backend || 'opencode-agentrouter'; search.value = '';
+    pop.hidden = false; pill.setAttribute('aria-expanded', 'true'); load(); search.focus();
+    document.addEventListener('pointerdown', outside, true);
+  }
+  function close() {
+    if (pop.hidden) return;
+    pop.hidden = true; pill.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true);
+  }
+  function outside(event) { if (!pop.contains(event.target) && !pill.contains(event.target)) close(); }
+  pill.addEventListener('click', () => pop.hidden ? open() : close());
+  search.addEventListener('input', () => { active = search.value.trim() ? 1 : 0; render(); });
+  pop.addEventListener('keydown', (event) => {
+    const rows = items();
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); pill.focus(); }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); active = (active + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length; render(); }
+    else if (event.key === 'Enter' && event.target === search) { event.preventDefault(); if (rows[active]) choose(rows[active].id); }
+    else if (event.key === 'Tab' && event.target === search && !event.shiftKey) {
+      // Tab cycles backends without leaving the search box.
+      event.preventDefault(); const index = AI_BACKENDS.findIndex(([id]) => id === viewing); viewing = AI_BACKENDS[(index + 1) % AI_BACKENDS.length][0]; load();
+    }
+  });
+  function apply(next) { config = next || {}; label(); if (!pop.hidden) render(); }
+  window.omen.settings.get().then((settings) => apply(settings.ai)).catch(showError);
+  window.omen.settings.onChange((settings) => apply(settings.ai));
+  return pill;
+}
+
 export function createAIPanel(app, root) {
   const heading = el('div', 'section-heading'); heading.append(icon('spark'), el('h2', '', 'Ask AI'), button('Clear chat', () => window.omen.app.clearAI(), { glyph: 'close', className: 'icon-button' }));
   const chips = el('div', 'context-chips');
@@ -51,10 +168,10 @@ export function createAIPanel(app, root) {
   function grow() { input.style.height = 'auto'; input.style.height = `${Math.min(176, Math.max(64, input.scrollHeight))}px`; }
   input.addEventListener('input', grow);
   const controls = el('div', 'composer-controls');
-  const agent = el('label', 'agent-toggle'); const checkbox = el('input'); checkbox.type = 'checkbox'; agent.append(checkbox, document.createTextNode('Ask AI to do it'));
+  const agent = el('label', 'agent-toggle'); const checkbox = el('input'); checkbox.type = 'checkbox'; agent.append(checkbox, document.createTextNode('Do it')); agent.title = 'Ask AI to do it: get a step-by-step plan you approve one command at a time';
   const submit = button('Send', () => ask(input.value), { glyph: 'arrow', className: 'primary', title: 'Send message  ⌘↵' });
   const stop = button('Stop', cancel, { glyph: 'stop' }); stop.hidden = true;
-  controls.append(agent, stop, submit); form.append(input, controls);
+  controls.append(createModelPicker(form), agent, stop, submit); form.append(input, controls);
   const status = el('p', 'ai-status muted'); status.setAttribute('role', 'status');
   root.append(heading, chips, messages, status, form, hint);
   const history = []; const pending = new Map(); let currentRequest; let frame;

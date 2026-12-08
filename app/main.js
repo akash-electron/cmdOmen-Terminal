@@ -318,7 +318,16 @@ function installIPC() {
     const key = await ai.getApiKey();
     return key ? `••••${key.slice(-4)}` : '';
   });
-  handle('ai:models', async () => (await import('../lib/ai.js')).listModels());
+  // CLI model lists take seconds (`opencode models`), so keep them for ten minutes.
+  const modelCache = new Map();
+  handle('ai:models', async (_event, value) => {
+    const backend = value?.backend === undefined ? configCore.loadConfig().ai.backend : text(value.backend, 'AI backend', 40);
+    const cached = modelCache.get(backend);
+    if (cached && !value?.refresh && Date.now() - cached.time < 600000) return cached.models;
+    const models = (await (await import('../lib/ai.js')).listModels(undefined, backend)).slice(0, 500);
+    modelCache.set(backend, { time: Date.now(), models });
+    return models;
+  });
   handle('ai:test', async () => (await import('../lib/ai.js')).testConnection());
   handle('ai:cancel', (event, value) => {
     const request = requests.get(text(value?.requestId, 'request id', 80));
