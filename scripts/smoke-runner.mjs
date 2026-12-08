@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, clipboard } from 'electron';
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -84,7 +84,24 @@ app.whenReady().then(async () => {
   await evaluate('document.querySelector("dialog.palette").close(); window.__omenSmoke.showContext("ai")');
   assert.ok(await evaluate('!document.querySelector(".ai-section").hidden'));
   console.log('PASS: command palette and AI panel');
-  await evaluate('window.__omenSmoke.ai.ask("Show a command for the smoke check")');
+  await evaluate('document.querySelector(".model-pill").click()');
+  await until(() => evaluate('document.querySelectorAll(".model-option").length===3'), 'API model list in picker');
+  await evaluate('[...document.querySelectorAll(".model-tabs button")].find(b=>b.textContent==="XingchiAPI").click()');
+  await until(() => evaluate('!document.querySelector(".model-empty.shimmer-text")'), 'XingchiAPI tab load');
+  await evaluate('[...document.querySelectorAll(".model-tabs button")].find(b=>b.textContent==="Claude").click()');
+  await until(() => evaluate('[...document.querySelectorAll(".model-name")].some(n=>n.textContent==="opus")'), 'Claude model list');
+  await capture(win, 'model-picker');
+  await evaluate('(()=>{const s=document.querySelector(".model-search");s.value="son";s.dispatchEvent(new Event("input",{bubbles:true}))})()');
+  assert.ok(await evaluate('[...document.querySelectorAll(".model-name")].some(n=>n.textContent==="sonnet") && ![...document.querySelectorAll(".model-name")].some(n=>n.textContent==="opus")'));
+  await evaluate('document.querySelector(".model-search").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
+  assert.ok(await evaluate('document.querySelector(".model-popover").hidden'));
+  assert.equal(await evaluate('document.querySelector(".model-pill-text").textContent'), 'local-fixture');
+  console.log('PASS: model picker lists backends, filters models and closes without changing the model');
+  assert.ok(await evaluate('(()=>{const input=document.querySelector(".ai-composer textarea");input.value="Show a command for the smoke check";input.dispatchEvent(new Event("input",{bubbles:true}));const event=new KeyboardEvent("keydown",{key:"Enter",shiftKey:true,bubbles:true,cancelable:true});input.dispatchEvent(event);return !event.defaultPrevented})()'));
+  assert.equal(await evaluate('document.querySelectorAll(".chat-user").length'), 0, 'Shift+Enter does not submit the chat');
+  await evaluate('document.querySelector(".ai-composer textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))');
+  assert.ok(await evaluate('!!document.querySelector(".chat-assistant .ai-loader .ai-loader-verb")'), 'working indicator shows while streaming');
+  assert.ok(await evaluate('document.querySelector(".ai-composer").classList.contains("streaming") && ![...document.querySelectorAll(".composer-controls button")].find(b=>b.textContent==="Stop").hidden'));
   await until(() => evaluate('!!document.querySelector(".code-answer") && !document.querySelector(".composer-controls .primary").disabled'), 'streamed AI answer');
   assert.equal(await evaluate('document.querySelectorAll(".chat-assistant img").length'), 0);
   const count = await evaluate('window.__omenSmoke.activePane().blocks.blocks.length');
@@ -93,6 +110,20 @@ app.whenReady().then(async () => {
   assert.equal(await evaluate('window.__omenSmoke.activePane().blocks.blocks.length'), count);
   await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:"\\x15"})');
   await capture(win, 'ai-panel');
+  // Spy on the main-process clipboard so the smoke run never touches the real pasteboard.
+  const copied = []; const writeText = clipboard.writeText;
+  clipboard.writeText = (text) => { copied.push(text); };
+  try {
+    win.blur(); await evaluate('window.omen.app.copy({text:"cmdomen-clipboard-ok"})');
+    assert.equal(copied.at(-1), 'cmdomen-clipboard-ok', 'clipboard writes work without document focus');
+    await evaluate('window.__omenSmoke.activePane().term.selectAll()'); await delay(150);
+    assert.ok(copied.length > 1 && copied.at(-1).length > 0, 'copy on select reaches the main-process clipboard');
+  } finally { clipboard.writeText = writeText; }
+  console.log('PASS: clipboard copy and copy on select use the main-process clipboard');
+  await evaluate('window.__omenSmoke.ai.ask("smoke-slow answer")');
+  await until(() => evaluate('!!document.querySelector(".ai-loader-verb")'), 'working indicator'); await delay(1200);
+  await capture(win, 'ai-loader');
+  await until(() => evaluate('!document.querySelector(".ai-loader") && !document.querySelector(".composer-controls .primary").disabled'), 'indicator removed after answer');
   await evaluate('document.querySelector(".agent-toggle input").checked=true; window.__omenSmoke.ai.ask("Make a smoke plan")');
   await until(() => evaluate('document.querySelectorAll(".plan-step").length===2'), 'AI command plan');
   assert.ok(await evaluate('!document.querySelector(".plan-step.destructive input").hidden'));

@@ -44,7 +44,8 @@ export function toast(message, error = false) {
   setTimeout(() => node.remove(), error ? 8000 : 3500);
 }
 
-export function copy(value) { return navigator.clipboard.writeText(value).then(() => toast('Copied')); }
+export function writeClipboard(value) { return window.omen.app.copy({ text: String(value) }); }
+export function copy(value) { return writeClipboard(value).then(() => toast('Copied')); }
 
 export function dialogForm(title, initial = '', { label = 'Name', confirm = 'Save', type = 'text', detail = '' } = {}) {
   return new Promise((resolve) => {

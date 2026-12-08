@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { renderIcon } from './icon-png.mjs';
@@ -8,7 +8,12 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" 
 
   await mkdir(root, { recursive: true });
   await writeFile(`${root}/icon.svg`, svg);
-  await writeFile(`${root}/icon.png`, renderIcon());
+  // A logo in build/icon-source.jpg wins over the generated diamond mark.
+  const source = `${root}/icon-source.jpg`;
+  if (await access(source).then(() => true, () => false)) {
+    const made = spawnSync('swift', [fileURLToPath(new URL('./icon-from-image.swift', import.meta.url)), source, `${root}/icon.png`], { stdio: 'inherit' });
+    if (made.status !== 0) throw new Error('icon-from-image failed');
+  } else await writeFile(`${root}/icon.png`, renderIcon());
   await mkdir(`${root}/icon.iconset`, { recursive: true });
   for (const size of [16, 32, 128, 256, 512]) {
     for (const scale of [1, 2]) {

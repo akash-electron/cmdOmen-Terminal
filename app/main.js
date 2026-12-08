@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, dialog, Notification, nativeTheme, globalShortcut, screen, systemPreferences } from 'electron';
+import { app, BrowserWindow, ipcMain, clipboard, shell, dialog, Notification, nativeTheme, globalShortcut, screen, systemPreferences } from 'electron';
 import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -254,6 +254,12 @@ function installIPC() {
     const detail = value.detail ? text(value.detail, 'detail', 1200, { multiline: true }) : '';
     const result = await dialog.showMessageBox(win, { type: 'warning', message, detail, buttons: ['Cancel', 'Continue'], defaultId: 0, cancelId: 0 });
     return result.response === 1;
+  });
+  // navigator.clipboard rejects writes when the document is not focused (copy on
+  // select, toolbar buttons), so the main process writes the system clipboard.
+  handle('app:copy', (_event, value) => {
+    if (typeof value?.text !== 'string' || value.text.length > 16 * 1024 * 1024) throw new Error('Invalid clipboard text');
+    clipboard.writeText(value.text);
   });
   handle('app:link', (_event, value) => shell.openExternal(webURL(value?.url)));
   handle('app:path', async (event, value) => {

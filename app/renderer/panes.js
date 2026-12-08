@@ -9,7 +9,7 @@ import { parseOsc } from '../protocol.js';
 import { terminalTheme } from './themes.js';
 import { attachBlocks } from './blocks.js';
 import { createFind } from './find.js';
-import { el, button, icon, showError, copy, dialogForm } from './dom.js';
+import { el, button, icon, showError, copy, dialogForm, writeClipboard } from './dom.js';
 import { destructiveCommand } from './safety.js';
 import { terminalKeyHandler, copySelection } from './editing.js';
 import { cellAt, clickToMove } from './click-to-move.js';
@@ -80,7 +80,7 @@ export async function createPane(cwd, app) {
     return true;
   });
   pane.disposables.push(term.onData((data) => { window.omen.pty.write({ id: pane.id, data }).catch(showError); }));
-  pane.disposables.push(term.onSelectionChange(() => copySelection(term, app.settings.terminal.copyOnSelect, (value) => navigator.clipboard.writeText(value)).catch(showError)));
+  pane.disposables.push(term.onSelectionChange(() => copySelection(term, app.settings.terminal.copyOnSelect, writeClipboard).catch(showError)));
   term.attachCustomKeyEventHandler(terminalKeyHandler(pane, {
     write: (data) => window.omen.pty.write({ id: pane.id, data }).catch(showError),
     copy: (value) => copy(value).catch(showError),

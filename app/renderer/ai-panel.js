@@ -152,6 +152,24 @@ function createModelPicker(anchor) {
   return pill;
 }
 
+// Working indicator: a cycling star glyph, a shimmering verb and elapsed time.
+// It stays under the streamed answer until the response finishes.
+const VERBS = { chat: ['Electronning', 'Devving', 'Thinking', 'Reading context', 'Working it out', 'Composing'], explain: ['Electronning', 'Reading the error', 'Devving', 'Tracing the cause', 'Finding a fix'], plan: ['Electronning', 'Planning', 'Devving', 'Breaking it down', 'Writing steps'] };
+function createLoader(mode) {
+  const root = el('div', 'ai-loader'); root.setAttribute('role', 'status');
+  const glyph = el('span', 'ai-loader-glyph'); glyph.setAttribute('aria-hidden', 'true');
+  const verb = el('span', 'ai-loader-verb'); const time = el('span', 'ai-loader-time muted');
+  root.append(glyph, verb, time);
+  const verbs = VERBS[mode] || VERBS.chat; const started = performance.now(); let tick = 0;
+  const update = () => {
+    const seconds = Math.floor((performance.now() - started) / 1000);
+    verb.textContent = `${verbs[Math.floor(tick / 4) % verbs.length]}…`; verb.dataset.text = verb.textContent;
+    time.textContent = seconds ? `${seconds}s · Esc to stop` : 'Esc to stop'; tick++;
+  };
+  update(); const timer = setInterval(update, 1000);
+  return { root, stop() { clearInterval(timer); root.remove(); } };
+}
+
 export function createAIPanel(app, root) {
   const heading = el('div', 'section-heading'); heading.append(icon('spark'), el('h2', '', 'Ask AI'), button('Clear chat', () => window.omen.app.clearAI(), { glyph: 'close', className: 'icon-button' }));
   const chips = el('div', 'context-chips');
@@ -164,12 +182,12 @@ export function createAIPanel(app, root) {
   messages.append(empty);
   const form = el('form', 'ai-composer');
   const input = el('textarea'); input.rows = 2; input.placeholder = 'Ask about this project…'; input.setAttribute('aria-label', 'Message to AI'); input.setAttribute('aria-describedby', 'composer-hint');
-  const hint = el('p', 'composer-hint muted', '⌘↵ to send · ↵ for a new line'); hint.id = 'composer-hint';
+  const hint = el('p', 'composer-hint muted', '↵ to send · ⇧↵ for a new line'); hint.id = 'composer-hint';
   function grow() { input.style.height = 'auto'; input.style.height = `${Math.min(176, Math.max(64, input.scrollHeight))}px`; }
   input.addEventListener('input', grow);
   const controls = el('div', 'composer-controls');
   const agent = el('label', 'agent-toggle'); const checkbox = el('input'); checkbox.type = 'checkbox'; agent.append(checkbox, document.createTextNode('Do it')); agent.title = 'Ask AI to do it: get a step-by-step plan you approve one command at a time';
-  const submit = button('Send', () => ask(input.value), { glyph: 'arrow', className: 'primary', title: 'Send message  ⌘↵' });
+  const submit = button('Send', () => ask(input.value), { glyph: 'arrow', className: 'primary', title: 'Send message  ↵' });
   const stop = button('Stop', cancel, { glyph: 'stop' }); stop.hidden = true;
   controls.append(createModelPicker(form), agent, stop, submit); form.append(input, controls);
   const status = el('p', 'ai-status muted'); status.setAttribute('role', 'status');
@@ -207,15 +225,15 @@ export function createAIPanel(app, root) {
     if (!message.trim() || !target || currentRequest) return;
     app.showContext('ai'); empty.remove(); input.value = ''; grow();
     messages.append(el('div', 'chat-user', message));
-    const response = el('div', 'chat-assistant'); response.append(el('p', 'muted shimmer-text', mode === 'plan' ? 'Writing a plan…' : 'Thinking…')); messages.append(response);
+    const response = el('div', 'chat-assistant'); const loader = createLoader(mode); response.append(loader.root); messages.append(response);
     const requestId = crypto.randomUUID(); currentRequest = requestId;
-    const request = { root: response, text: '', mode, paneId: target.id }; pending.set(requestId, request);
+    const request = { root: response, text: '', mode, paneId: target.id, loader }; pending.set(requestId, request);
     history.push({ role: 'user', content: message }); while (history.length > 30) history.splice(0, 2);
     submit.disabled = true; submit.hidden = true; stop.hidden = false; form.classList.add('streaming'); status.textContent = mode === 'plan' ? 'Every command needs your approval.' : 'Commands are inserted for you to review.';
     try {
       const selected = enabled.selection ? target.term.getSelection().slice(0, 6000) : '';
       await window.omen.ai.start({ id: target.id, requestId, mode, messages: history.slice(-30), selected, block: block || (enabled.block ? blockContext(target) : null), context: { cwd: enabled.cwd, branch: enabled.branch } });
-    } catch (error) { pending.delete(requestId); currentRequest = null; submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming'); response.replaceChildren(el('p', 'danger', error.message)); }
+    } catch (error) { loader.stop(); pending.delete(requestId); currentRequest = null; submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming'); response.replaceChildren(el('p', 'danger', error.message)); }
     messages.scrollTop = messages.scrollHeight;
   }
   async function ask(message) { return start({ message, mode: checkbox.checked ? 'plan' : 'chat' }); }
@@ -224,7 +242,9 @@ export function createAIPanel(app, root) {
     if (event.text) request.text += event.text;
     cancelAnimationFrame(frame);
     function paint() {
-      if (request.mode !== 'plan' || !event.done) renderMarkdown(request.root, request.text || 'Thinking…', (command) => app.insert(command));
+      if (request.text && (request.mode !== 'plan' || !event.done)) renderMarkdown(request.root, request.text, (command) => app.insert(command));
+      if (!event.done && request.root.lastChild !== request.loader.root) request.root.append(request.loader.root);
+      if (event.done) { request.loader.stop(); if (!request.text && !event.error && request.mode !== 'plan') request.root.append(el('p', 'muted', 'No answer was returned.')); }
       if (event.done) {
         if (event.error) request.root.append(el('p', 'danger', event.error));
         else if (request.mode === 'plan') { try { renderPlan(request.root, parsePlan(request.text), request.paneId); } catch (error) { request.root.append(el('p', 'danger', error.message)); } }
@@ -235,8 +255,9 @@ export function createAIPanel(app, root) {
     }
     frame = requestAnimationFrame(paint);
   });
-  window.omen.app.onClearAI(() => { cancel(); pending.clear(); history.length = 0; currentRequest = null; messages.replaceChildren(empty); submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming'); status.textContent = ''; });
+  window.omen.app.onClearAI(() => { cancel(); for (const request of pending.values()) request.loader.stop(); pending.clear(); history.length = 0; currentRequest = null; messages.replaceChildren(empty); submit.disabled = false; submit.hidden = false; stop.hidden = true; form.classList.remove('streaming'); status.textContent = ''; });
+  root.addEventListener('keydown', (event) => { if (event.key === 'Escape' && currentRequest && !event.target.closest?.('.model-popover')) { event.preventDefault(); cancel(); } });
   form.addEventListener('submit', (event) => { event.preventDefault(); ask(input.value).catch(showError); });
-  input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.metaKey && !event.isComposing) { event.preventDefault(); ask(input.value).catch(showError); } });
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.isComposing) { event.preventDefault(); ask(input.value).catch(showError); } });
   return { ask, focus() { grow(); input.focus(); }, explain(pane, block) { return start({ message: `Explain why this command failed and suggest a fix: ${block.command}`, mode: 'explain', block: blockContext(pane, block), target: pane }); } };
 }
