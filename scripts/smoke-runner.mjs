@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard } from 'electron';
+import { app, BrowserWindow, clipboard, systemPreferences } from 'electron';
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -8,18 +8,33 @@ import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import '../app/main.js';
 import { shellQuote } from '../app/platform.js';
+import { titlebarAction } from '../app/renderer/titlebar.js';
 
 const exec = promisify(execFile);
 const screenshots = fileURLToPath(new URL('../build/screens/', import.meta.url));
+const captures = [];
+const captureIDs = new Map();
 
 async function capture(win, name) {
   await mkdir(screenshots, { recursive: true }); win.show(); win.focus(); await delay(300);
-  const path = join(screenshots, `${name}.png`);
+  const path = join(screenshots, `${process.env.CMDOMEN_SCREEN_PREFIX || 'after-'}${name}.png`);
   try {
-    await exec('/usr/sbin/screencapture', ['-x', '-l', win.getMediaSourceId().split(':')[1], path], { timeout: 5000 });
-  } catch {
+    let id = captureIDs.get(win.id);
+    if (id === null) throw new Error('Native window capture is unavailable');
+    if (id === undefined) {
+      const bounds = win.getBounds();
+      id = await exec('/usr/bin/swift', [fileURLToPath(new URL('../build/window-id.swift', import.meta.url)), String(process.pid), String(bounds.width), String(bounds.height)], { timeout: 20000 }).then(({ stdout }) => stdout.trim()).catch(() => win.getMediaSourceId().split(':')[1]);
+      captureIDs.set(win.id, id);
+    }
+    await exec('/usr/sbin/screencapture', ['-x', '-l', id, path], { timeout: 5000 });
+    captures.push({ name, path, method: 'screencapture' });
+  } catch (error) {
+    captureIDs.set(win.id, null);
+    if (!captures.some((value) => value.method === 'Electron capturePage')) console.log(`Screen capture unavailable: ${error.stderr?.trim() || error.message.split('\n')[0]}. Saving the Electron window contents.`);
+    captures.push({ name, path, method: 'Electron capturePage' });
     await writeFile(path, (await win.webContents.capturePage()).toPNG());
   }
+  await writeFile(join(screenshots, 'capture-report.json'), JSON.stringify(captures, null, 2));
 }
 
 async function until(check, label, timeout = 12000) {
@@ -42,11 +57,26 @@ app.whenReady().then(async () => {
   assert.equal(win.webContents.getLastWebPreferences().contextIsolation, true);
   assert.equal(win.webContents.getLastWebPreferences().nodeIntegration, false);
   console.log('PASS: sandboxed renderer and login zsh prompt');
+  const doubleClickAction = titlebarAction(systemPreferences.getUserDefault('AppleActionOnDoubleClick', 'string'));
+  const maximized = win.isMaximized();
+  await evaluate('document.querySelector(".unified-titlebar").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  if (doubleClickAction === 'zoom') {
+    await until(() => win.isMaximized() !== maximized, 'titlebar double-click zoom');
+    await evaluate('window.omen.app.titlebarDoubleClick()');
+    await until(() => win.isMaximized() === maximized, 'titlebar zoom restore');
+  } else if (doubleClickAction === 'minimize') { await until(() => win.isMinimized(), 'titlebar double-click minimize'); win.restore(); }
+  console.log(`PASS: titlebar double-click IPC follows macOS preference (${doubleClickAction})`);
   const project = fileURLToPath(new URL('../', import.meta.url));
   await run(`cd ${shellQuote(project)}; echo hi; ls`);
   await until(() => evaluate('window.__omenSmoke.activePane().git?.repository'), 'Git context');
   await until(() => evaluate('document.querySelector(".metric-title > span:last-child")?.textContent !== "—"'), 'system metrics');
   await capture(win, 'main');
+  await capture(win, 'stats-tab');
+  if (process.env.CMDOMEN_EDITING_BASELINE) {
+    const intercepted = await evaluate(`window.__omenSmoke.activePane().term._core._customKeyEventHandler(new KeyboardEvent('keydown', {key:'ArrowLeft',metaKey:true}))`);
+    assert.equal(intercepted, false, 'Cmd+Left at the prompt must send the private zsh editing sequence and suppress xterm default bytes');
+    app.quit(); return;
+  }
   await evaluate('(async()=>{await window.__omenSmoke.workspace.split("horizontal");return true})()');
   await until(() => evaluate('window.__omenSmoke.activePane()?.prompt'), 'split shell');
   await run('echo hi; ls');
@@ -84,6 +114,8 @@ app.whenReady().then(async () => {
   await evaluate('document.querySelector("dialog.palette").close(); window.__omenSmoke.showContext("ai")');
   assert.ok(await evaluate('!document.querySelector(".ai-section").hidden'));
   console.log('PASS: command palette and AI panel');
+  assert.ok(await evaluate('(()=>{const input=document.querySelector(".ai-composer textarea");const before=input.getBoundingClientRect().height;input.value="one\\ntwo\\nthree\\nfour\\nfive\\nsix";input.dispatchEvent(new Event("input",{bubbles:true}));const grew=input.getBoundingClientRect().height>before;input.value="";input.dispatchEvent(new Event("input",{bubbles:true}));return grew})()'));
+  await capture(win, 'ai-empty');
   await evaluate('document.querySelector(".model-pill").click()');
   await until(() => evaluate('document.querySelectorAll(".model-option").length===3'), 'API model list in picker');
   await evaluate('[...document.querySelectorAll(".model-tabs button")].find(b=>b.textContent==="XingchiAPI").click()');
@@ -135,11 +167,29 @@ app.whenReady().then(async () => {
   await evaluate('window.__omenSmoke.showContext("tasks")');
   await until(() => evaluate('window.__omenSmoke.tasks.items.length>0'), 'detected project tasks');
   await evaluate('(async()=>{const id=window.__omenSmoke.activePane().id;await window.omen.todos.add({id,text:"Smoke one"});await window.omen.todos.add({id,text:"Smoke two"});const {todos}=await window.omen.todos.list({id});await window.omen.todos.reorder({id,ids:todos.map(t=>t.id).reverse()});await window.omen.todos.toggle({id,todoId:todos[0].id});return true})()');
+  await evaluate('window.__omenSmoke.tasks.refresh(true)');
+  await until(() => evaluate('document.querySelectorAll(".todo-row").length===2'), 'to-do UI');
+  await evaluate('document.querySelector(".task-source").click()');
+  await delay(250);
+  assert.ok(await evaluate('document.querySelector(".task-group").classList.contains("collapsed")'));
+  await capture(win, 'tasks-tab');
+  const todoOrder = await evaluate('[...document.querySelectorAll(".todo-row")].map(r=>r.dataset.todo)');
+  await evaluate('document.querySelectorAll(".todo-text")[1].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowUp",altKey:true,bubbles:true}))');
+  await until(() => evaluate(`document.querySelector('.todo-row').dataset.todo===${JSON.stringify(todoOrder[1])}`), 'keyboard to-do reorder');
+  await evaluate('document.querySelector(".todo-check input").click()');
+  await until(() => evaluate('!document.querySelector(".todo-check input").disabled'), 'to-do check animation');
+  await evaluate('(()=>{const rows=[...document.querySelectorAll(".todo-row")];const transfer=new DataTransfer();window.__todoDrag=transfer;rows[0].dispatchEvent(new DragEvent("dragstart",{dataTransfer:transfer,bubbles:true}));rows[1].dispatchEvent(new DragEvent("dragover",{dataTransfer:transfer,clientY:rows[1].getBoundingClientRect().bottom-1,bubbles:true,cancelable:true}));rows[1].dispatchEvent(new DragEvent("drop",{dataTransfer:transfer,bubbles:true,cancelable:true}));rows[0].dispatchEvent(new DragEvent("dragend",{dataTransfer:transfer,bubbles:true}));})()');
+  await until(() => evaluate(`document.querySelector('.todo-row').dataset.todo===${JSON.stringify(todoOrder[0])}`), 'drag to-do reorder');
+  await evaluate('document.querySelector(".todo-row [aria-label=\\"Delete to-do\\"]").click()');
+  await until(() => evaluate('document.querySelectorAll(".todo-row").length===1'), 'to-do removal collapse');
   console.log('PASS: project task detection and persisted to-do add, reorder, toggle');
   await evaluate('window.omen.app.openSettings()');
   const settings = await until(() => BrowserWindow.getAllWindows().find((value) => value !== win), 'settings window');
   await until(() => settings.webContents.executeJavaScript('!!document.querySelector(".settings-form")').catch(() => false), 'settings content');
   await capture(settings, 'settings');
+  await settings.webContents.executeJavaScript('[...document.querySelectorAll(".settings-nav > button")].find(b=>b.textContent==="Terminal").click()');
+  assert.ok(await settings.webContents.executeJavaScript('document.querySelector("[data-key=confirmMultilinePaste]").parentElement.textContent.includes("new tabs and panes")'));
+  await capture(settings, 'settings-terminal');
   settings.close();
   assert.equal(await evaluate('window.__omenSmoke.workspace.state().tabs[0].layout.type'), 'split');
   await evaluate('window.__omenSmoke.workspace.zoom(); true');

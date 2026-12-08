@@ -1,4 +1,4 @@
-import { el, button, icon, dialogForm, showError } from './dom.js';
+import { el, button, dialogForm, showError } from './dom.js';
 import { paneLeaves, splitPane, removePane } from '../session-state.js';
 import { createPane } from './panes.js';
 import { reorderWithMotion, collapseRow } from './motion.js';

@@ -31,7 +31,8 @@ export function reorderWithMotion(parent, change, selector) {
 export async function collapseRow(node) {
   if (!node || reducedMotion()) { node?.remove(); return; }
   node.inert = true;
-  const animation = node.animate([{ height: `${node.getBoundingClientRect().height}px`, opacity: 1, marginBottom: getComputedStyle(node).marginBottom }, { height: '0px', opacity: 0, marginBottom: '0px' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
+  const style = getComputedStyle(node);
+  const animation = node.animate([{ height: `${node.getBoundingClientRect().height}px`, opacity: 1, marginBottom: style.marginBottom, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom }, { height: '0px', opacity: 0, marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' });
   await animation.finished.catch(() => {});
   node.remove();
 }

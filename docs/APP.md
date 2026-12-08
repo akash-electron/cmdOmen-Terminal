@@ -10,9 +10,11 @@ Each pane starts `/bin/zsh -l -i`, loading your login PATH and normal zsh config
 
 ## Workspaces and command blocks
 
-The left sidebar holds tabs. Double-click a tab to rename it; drag to reorder, or focus it and use Option+Up/Down. The folder, branch, and status appear on each tab. A background completion turns the tab amber; failures turn it red. Closing a pane or window with a running command asks for confirmation.
+The 44 px title row aligns the app title, toolbar, project path, branch, and Git & Stats / Tasks / AI segmented control with the macOS window buttons. Drag empty title space to move the window; double-click follows the macOS titlebar preference (zoom, minimize, or no action). Drag the sidebar edges to resize, use their arrow keys in 16 px steps, or press Home/double-click to reset. Cmd+B and Cmd+Shift+B collapse the sidebars smoothly; the terminal refits when the change finishes.
 
-Split right or down from the Shell menu. Drag a divider, double-click it for equal sizes, or focus it and use arrow keys. Zoom a pane to work without losing its layout. Tab titles, split directions and proportions, and folders are saved on this Mac; restored panes start fresh shells.
+The left sidebar holds compact 40 px tabs. Double-click a tab to rename it; drag to reorder, or focus it and use Option+Up/Down. The folder, branch, and status appear on each tab. The active accent follows the selected tab. A background completion turns the tab amber; failures turn it red. Closing a pane or window with a running command asks for confirmation.
+
+Split right or down from the Shell menu. Pane headers appear only in splits, and the focused pane has a subtle accent outline. Drag a divider, double-click it for equal sizes, or focus it and use arrow keys. Zoom a pane to work without losing its layout. Tab titles, split directions and proportions, and folders are saved on this Mac; restored panes start fresh shells.
 
 Each command gets a gutter marker, separator, duration, and exit status. Hover or click its marker to copy the command, output, or both; re-run; explain a failure; or save a PNG. The pane header's block-actions button also opens this toolbar. Re-run requires an idle prompt. Potentially destructive re-runs require typing `run`. Markers follow terminal scrollback and reflow; once scrollback is trimmed, that block's discarded output is unavailable. PNG export crops exceptionally long output to keep image size manageable.
 
@@ -37,13 +39,17 @@ Cmd+I opens chat. The composer grows with your message; Enter sends and Shift+En
 
 ## Project tools and terminal behavior
 
-The Tasks section detects npm/pnpm/yarn/bun scripts, Make/just recipes, and supported Cargo, Go, Python, and Compose tasks without executing project code. **Run** opens a new split in the task's folder; **Insert** places its command in your prompt. To-dos are saved per project in the shared config directory. Drag them to reorder, use their move button, or focus the text and press Option+Up/Down.
+The Tasks section detects npm/pnpm/yarn/bun scripts, Make/just recipes, and supported Cargo, Go, Python, and Compose tasks without executing project code. Task source groups expand and collapse. **Run** opens a new split in the task's folder; **Insert** places its command in your prompt. To-dos are saved per project in the shared config directory. Drag them to reorder, use their move button, or focus the text and press Option+Up/Down. Adding, checking, deleting, and reordering keep their visual position through short transitions.
 
-Git & Stats shows branch, ahead/behind counts, changed files, and CPU, memory, and disk history. Git refreshes only when shell context changes, at most once every three seconds per pane, with optional Git locks disabled. Memory is a system estimate, not per-process usage; disk reports the system volume.
+Git & Stats shows branch, ahead/behind counts, changed files, and CPU, memory, and disk history. Values tween over 300 ms; smooth area charts retain the last 120 real samples on a fixed 0–100% scale, with a dot for the newest value. Unavailable samples do not introduce fake zeroes. Git refreshes only when shell context changes, at most once every three seconds per pane, with optional Git locks disabled. Memory comes directly from the shared system sampler; disk reports the system volume. Stable memory/disk measurements can correctly produce nearly flat charts.
 
 Cmd-click an HTTP/HTTPS URL to open it, or use its hover button. Cmd-click a file reference such as `src/app.js:42:7` to open your `VISUAL`/`EDITOR`, `code -g`, or macOS's default application. Shell-based editors open in a new terminal split. Other URL schemes are rejected.
 
-Multiline paste is always staged by the shell before execution. The app displays its line count and review/discard keys. The terminal preference is retained for compatibility; disabling it does not bypass the shell's review step. The suggestion pill shows the current source and Alt+/ position. WebGL accelerates rendering and falls back to xterm's built-in DOM renderer after context loss. Output is paused above 512 KiB of unacknowledged text and resumed below 128 KiB.
+By default, multiline paste is staged by zsh before execution. A floating pill displays the shell's exact line count and the review/remove/discard keys: Enter expands the paste for editing, Backspace removes the placeholder, and Ctrl+G discards it. **Settings → Terminal → Review multi-line pastes** applies to new tabs and panes; turning it off sets `CMDOMEN_PASTE_REVIEW=0` in those shells and inserts the text directly into the input. Selecting text only writes the clipboard when copy-on-select is enabled.
+
+At the main zsh prompt, Cmd+Left/Right moves to the start/end of the entire input, Option+Left/Right moves by words, Cmd+Backspace/Delete removes everything before/after the cursor, and Shift+Enter inserts a newline. A short, unmodified left click within the current input moves the cursor to that cell; selecting text or clicking output does not. In full-screen programs and while commands run, editing keys use their traditional control/meta sequences and xterm handles the mouse normally.
+
+The suggestion pill shows the current source and Alt+/ position. WebGL accelerates rendering and falls back to xterm's built-in DOM renderer after context loss. Output is paused above 512 KiB of unacknowledged text and resumed below 128 KiB. The motion system honours macOS Reduce Motion in both CSS and JavaScript.
 
 Background completions update the Dock badge. Commands longer than the configured notification threshold also show a macOS notification when their tab is hidden or the window is unfocused, subject to macOS notification permissions. Visiting the tab clears its badge count.
 
@@ -70,6 +76,12 @@ Background completions update the Dock badge. Commands longer than the configure
 | Settings | Cmd+, |
 | Cycle shell suggestions | Alt+/ |
 | Review / discard staged paste | Enter / Ctrl+G |
+| Remove staged paste placeholder | Backspace |
+| Start / end of input | Cmd+Left / Cmd+Right |
+| Previous / next word | Option+Left / Option+Right |
+| Delete before / after cursor | Cmd+Backspace / Cmd+Delete |
+| New input line | Shift+Enter |
+| Send AI message | Cmd+Enter |
 | Reorder a focused tab or to-do | Option+Up / Option+Down |
 | Optional Quake window | Ctrl+` (enable in General) |
 
@@ -95,8 +107,12 @@ The arm64 DMG is written to `release/cmdOmen-<version>-arm64.dmg`. The UI bundle
 npm run test:app:smoke
 node scripts/verify-launch.mjs
 node scripts/verify-dmg.mjs
+node scripts/verify-editing.mjs
+node scripts/verify-editing.mjs release/mac-arm64/cmdOmen.app/Contents/MacOS/cmdOmen
 ```
 
-The smoke runner uses isolated temporary config and a local SSE fixture. It verifies real zsh, splits, Vim, top, resize, AI approval and insert behavior, safe Markdown, task detection, to-dos, settings, and a 50 MB output stress test. It does not call your provider. Screenshots of the main window, splits, palette, AI, and settings are in `build/screens/`, inside Session B's owned paths. It first attempts `screencapture -l` and can fall back to Electron capture when macOS screen capture is unavailable. The launch verifier exercises `npm run app` and session restore. The DMG verifier mounts the image, copies the app to a temporary folder, checks the unpacked CLI, launches through `open`, waits for the first zsh prompt, quits, and detaches.
+The smoke runner uses isolated temporary config and a local SSE fixture. It verifies real zsh, splits, Vim, top, resize, AI approval and insert behavior, safe Markdown, task detection, keyboard to-do ordering, settings, and a 50 MB output stress test. It does not call your provider. Before/after screenshots are in `build/screens/`, including all right-panel sections, splits, palette, settings, light theme, and a real 60-line paste. The runner first attempts `screencapture -l` and records the capture method in `capture-report.json`; Electron capture is used when macOS screen capture is unavailable, and does not include native traffic lights.
+
+The editing verifier exercises both development and packaged binaries through a temporary localhost Chromium debugging port, without using development-only app handles. It types into the real renderer, inspects zsh `BUFFER`/`CURSOR` through an isolated test widget, uses the system clipboard for 60-line paste, clicks the current input, and checks all fallback bytes in a real alternate-screen application. The port is enabled only by the verification command and closes with the test app. Clipboard text is restored and never logged. The launch verifier exercises `npm run app` and session restore. The DMG verifier mounts the image, copies the app to a temporary folder, checks the unpacked CLI, launches through `open`, waits for the first zsh prompt, quits, and detaches.
 
 `npm audit --omit=dev` reports no runtime advisories at verification time. The requested electron-builder 26 toolchain retains 11 moderate development dependency advisories in its glob/minimatch dependency chain. The high-severity tar advisory is addressed with a pinned compatible override. The app remains unsigned; signing and notarization need a developer certificate and are outside this build.

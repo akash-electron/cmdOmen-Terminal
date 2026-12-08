@@ -53,7 +53,9 @@ export function createTitlebar(app, root, selector) {
     root.style.setProperty('--workspace-columns', titlebarColumns(layout));
     root.classList.toggle('tabs-hidden', layout.tabsHidden); root.classList.toggle('context-hidden', layout.contextHidden);
     app.workspace.sidebar.inert = layout.tabsHidden;
-    root.querySelector('.context-sidebar').inert = layout.contextHidden;
+    const context = root.querySelector('.context-sidebar');
+    if (layout.contextHidden && context.contains(document.activeElement)) app.activePane()?.term.focus();
+    context.inert = layout.contextHidden; right.inert = layout.contextHidden;
     actions.children[2].setAttribute('aria-pressed', String(!layout.tabsHidden));
     actions.children[3].setAttribute('aria-pressed', String(!layout.contextHidden));
     fitTimer = setTimeout(finish, reducedMotion() ? 0 : 240);

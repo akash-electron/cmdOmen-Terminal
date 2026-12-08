@@ -58,6 +58,7 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .tab-indicator { position: absolute; left: 0; top: 0; height: 40px; width: 3px; z-index: 2; background: var(--accent); border-radius: 3px; transition: translate var(--medium) var(--ease-out); pointer-events: none; }
 .tab-row { position: relative; display: flex; height: 40px; flex-shrink: 0; overflow: hidden; border-radius: 6px; margin-bottom: 8px; border: 1px solid transparent; animation: row-enter var(--medium) var(--ease-out); transition: background var(--fast) var(--ease-out), box-shadow var(--fast) var(--ease-out); }
 .tab-row.active { background: var(--raised); border-color: var(--border); }
+.tab-row:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tab-select { width: 100%; display: block; text-align: left; padding: 4px 32px 4px 12px; overflow: hidden; white-space: nowrap; min-height: 38px; font-size: 12px; }
 .tab-line { display: flex; align-items: center; min-width: 0; gap: 8px; }
 .tab-name { overflow: hidden; text-overflow: ellipsis; }
@@ -161,7 +162,7 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .todo-list { margin-top: -8px; }
 .todo-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; overflow: hidden; animation: item-enter var(--medium) var(--ease-out); transition: box-shadow var(--fast) var(--ease-out), background var(--fast) var(--ease-out); }
 .todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; transition: color var(--medium) var(--ease-out), opacity var(--medium) var(--ease-out); text-decoration-color: transparent; text-underline-offset: 3px; }
-.todo-row.done .todo-text { text-decoration: line-through; color: var(--muted); opacity: .75; }
+.todo-row.done .todo-text { text-decoration: line-through; color: var(--muted); }
 .todo-check { position: relative; width: 16px; height: 16px; flex-shrink: 0; }
 .todo-check input { appearance: none; margin: 0; width: 16px; height: 16px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); cursor: pointer; }
 .todo-check input:checked { background: var(--accent); border-color: var(--accent); }
@@ -197,7 +198,7 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .ai-composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent); }
 .ai-composer.streaming { border-color: var(--accent); }
 .ai-composer textarea { border: 0; background: transparent; padding: 4px; width: 100%; resize: none; min-height: 64px; max-height: 176px; font-size: 12px; line-height: 1.6; }
-.ai-composer textarea:focus-visible { outline-offset: 0; border-radius: 6px; }
+.ai-composer textarea:focus-visible { outline: none; }
 .composer-hint { font-size: 10px; padding-top: 8px; text-align: right; }
 .composer-controls { display: flex; align-items: center; gap: 5px; }
 .agent-toggle { display: flex; align-items: center; gap: 4px; flex: 1; font-size: 10px; color: var(--muted); }
@@ -313,6 +314,7 @@ dialog::backdrop { background: #0005; }
 .model-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px 4px 10px; border-top: 1px solid var(--border); font-size: 10px; }
 .model-footer button { min-height: 22px; padding: 2px 6px; font-size: 10px; }
 .model-footer svg { width: 11px; height: 11px; }
+
 /* AI working indicator */
 .ai-loader { display: flex; align-items: center; gap: 7px; margin: 6px 0 2px; font-size: 12px; min-height: 20px; }
 .ai-loader-glyph { width: 14px; display: inline-flex; justify-content: center; color: var(--accent); font-size: 14px; line-height: 1; }

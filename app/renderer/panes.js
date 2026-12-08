@@ -87,7 +87,9 @@ export async function createPane(cwd, app) {
   }));
   let clickStart;
   const point = (event) => ({ x: event.clientX, y: event.clientY, time: event.timeStamp, button: event.button, metaKey: event.metaKey, altKey: event.altKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey });
-  pane.terminalHost.addEventListener('mousedown', (event) => { clickStart = point(event); });
+  // xterm consumes mousedown while starting its selection; record it before
+  // that handler so a normal click still has a matching down/up pair.
+  pane.terminalHost.addEventListener('mousedown', (event) => { clickStart = point(event); }, true);
   pane.terminalHost.addEventListener('mouseup', (event) => {
     const start = clickStart; clickStart = null;
     const buffer = term.buffer.active, marker = pane.promptMarker;

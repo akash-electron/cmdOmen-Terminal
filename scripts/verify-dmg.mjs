@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
@@ -21,6 +22,8 @@ try {
   const unpacked = join(copied, 'Contents/Resources/app.asar.unpacked');
   const { stdout } = await exec(binary, [join(unpacked, 'bin/cmdomen.js'), '--version'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 10000 });
   assert.ok(stdout.includes(metadata.version), 'unpacked CLI and shared imports work under Electron as Node');
+  const editing = await exec(process.execPath, [fileURLToPath(new URL('./verify-editing.mjs', import.meta.url)), binary], { timeout: 90000, maxBuffer: 1024 * 1024 });
+  process.stdout.write(editing.stdout);
   await exec('/usr/bin/open', ['-n', '-a', copied, '--env', `CMDOMEN_SMOKE_DIR=${userData}`, '--env', `XDG_CONFIG_HOME=${join(directory, 'config')}`]);
   const deadline = Date.now() + 25000;
   while (Date.now() < deadline) {
@@ -28,7 +31,7 @@ try {
     await delay(100);
   }
   assert.ok(pid, 'copied app reached its first zsh prompt after open');
-  console.log(`PASS: mounted ${image}, copied app, unpacked CLI ${metadata.version}, and Finder-style launch reached a zsh prompt`);
+  console.log(`PASS: mounted ${image}, copied app, packaged editing/clipboard/mouse checks, unpacked CLI ${metadata.version}, and Finder-style launch reached a zsh prompt`);
 } finally {
   if (pid) {
     process.kill(pid, 'SIGTERM');
