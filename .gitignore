@@ -8,3 +8,9 @@ __pycache__/
 /release-next/
 /app/dist/
 /build/*.iconset/
+
+# Local-only: agent notes, smoke screenshots (README keeps after-main.png), scratch patches
+/agent-tasks/
+/build/screens/*
+!/build/screens/after-main.png
+/build/*.patch
