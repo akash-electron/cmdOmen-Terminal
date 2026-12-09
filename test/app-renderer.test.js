@@ -4,7 +4,7 @@ import { beginBlock, finishBlock, blockRange, blockAt, durationLabel, readBlockO
 import { fuzzyScore, filterEntries } from '../app/renderer/palette.js';
 import { destructiveCommand, parsePlan } from '../app/renderer/safety.js';
 import { themes, contrast, getTheme, terminalTheme } from '../app/renderer/themes.js';
-import { metricPercentages, sparkline } from '../app/renderer/stats-panel.js';
+import { metricPercentages, metricDetails, formatSize, sparkline } from '../app/renderer/stats-panel.js';
 
 test('app blocks track mutable xterm markers through scroll/reflow and trim', () => {
   const blocks = [];
@@ -76,5 +76,11 @@ test('app themes meet WCAG AA across base and sidebar surfaces including semanti
 test('app metrics bound percentages and sparkline coordinates', () => {
   assert.deepEqual(metricPercentages({ cpuPercent: 200, memory: { totalBytes: 100, usedBytesEstimate: 25 }, disk: { totalBytes: 100, availableBytes: 40 } }), { cpu: 100, ram: 25, disk: 60 });
   assert.deepEqual(metricPercentages({}), { cpu: 0, ram: 0, disk: 0 });
+  assert.equal(formatSize(16 * 1024 ** 3), '16.0 GB');
+  assert.equal(formatSize(500e9, 1000), '500 GB');
+  assert.deepEqual(metricDetails({ cpuPercent: 23.4, memory: { totalBytes: 16 * 1024 ** 3, usedBytesEstimate: 9.5 * 1024 ** 3 }, disk: { totalBytes: 1000e9, availableBytes: 400e9 } }, 10), {
+    cpu: '23% used · 77% idle · 10 cores', ram: '9.5 GB used · 6.5 GB free of 16.0 GB', disk: '600 GB used · 400 GB free of 1.0 TB',
+  });
+  assert.deepEqual(metricDetails({}), { cpu: '', ram: '', disk: '' });
   assert.equal(sparkline([]), ''); assert.equal(sparkline([0, 100]), '0.0,26.0 112.0,2.0');
 });

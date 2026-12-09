@@ -833,6 +833,24 @@ for _cmdomen_keymap in emacs viins vicmd; do
 done
 unset _cmdomen_keymap _cmdomen_backspace_code
 
+# Colourful ls: folders bold blue, links cyan, executables green, with a type
+# marker (/ folder, * executable, @ link). Anything the user already set wins;
+# NO_COLOR or CMDOMEN_LS_COLORS=0 turns it off.
+if (( ! ${+NO_COLOR} )) && [[ ${CMDOMEN_LS_COLORS-1} != 0 ]]; then
+  [[ -n ${CLICOLOR-} ]] || export CLICOLOR=1
+  [[ -n ${LSCOLORS-} ]] || export LSCOLORS='ExGxFxdxCxegedabagacad'
+  [[ -n ${LS_COLORS-} ]] || export LS_COLORS='di=1;34:ln=1;36:so=1;35:pi=33:ex=1;32:bd=34;46:cd=34;43:su=30;41:sg=30;46:tw=30;42:ow=30;43'
+  if (( ! $+aliases[ls] && ! $+functions[ls] )); then
+    if command ls --color=auto -d . >/dev/null 2>&1; then
+      alias ls='ls --color=auto -F'
+    else
+      alias ls='ls -GF'
+    fi
+  fi
+  (( $+aliases[ll] || $+functions[ll] || $+commands[ll] )) || alias ll='ls -lh'
+  (( $+aliases[la] || $+functions[la] || $+commands[la] )) || alias la='ls -lAh'
+fi
+
 if (( _cmdomen_tui )); then
   setopt IGNORE_EOF
   zle -N _cmdomen_keep_session

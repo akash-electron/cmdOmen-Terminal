@@ -302,7 +302,7 @@ function installIPC() {
     registerHotkey();
     return publicSettings();
   });
-  for (const action of ['detect', 'list', 'add', 'toggle', 'remove', 'reorder']) {
+  for (const action of ['detect', 'list', 'add', 'edit', 'toggle', 'remove', 'reorder']) {
     handle(`${action === 'detect' ? 'tasks' : 'todos'}:${action}`, async (event, value) => {
       const target = pane(event, value);
       const tasks = await import('../lib/tasks.js');
@@ -310,6 +310,7 @@ function installIPC() {
       if (action === 'detect') return { root, tasks: await tasks.detectTasks(target.cwd) };
       if (action === 'list') return { root, todos: tasks.listTodos(root) };
       if (action === 'add') return tasks.addTodo(root, text(value.text, 'to-do', 500));
+      if (action === 'edit') return tasks.editTodo(root, text(value.todoId, 'to-do id', 80), text(value.text, 'to-do', 500));
       if (action === 'toggle') return tasks.toggleTodo(root, text(value.todoId, 'to-do id', 80));
       if (action === 'remove') return tasks.removeTodo(root, text(value.todoId, 'to-do id', 80));
       if (!Array.isArray(value.ids) || value.ids.length > 500) throw new Error('Invalid to-do order');
@@ -334,6 +335,7 @@ function installIPC() {
     modelCache.set(backend, { time: Date.now(), models });
     return models;
   });
+  handle('ai:detect', async () => (await import('../lib/ai.js')).detectBackend());
   handle('ai:test', async () => (await import('../lib/ai.js')).testConnection());
   handle('ai:cancel', (event, value) => {
     const request = requests.get(text(value?.requestId, 'request id', 80));

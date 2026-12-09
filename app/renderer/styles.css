@@ -141,7 +141,8 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .git-branch svg { color: var(--accent); }
 .git-details { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; }
 .metrics { display: grid; gap: 20px; }
-.metric { display: flex; align-items: center; gap: 16px; }
+.metric { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.metric-detail { flex-basis: 100%; margin: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 .metric-title { display: flex; flex-direction: column; gap: 7px; min-width: 84px; font-size: 12px; }
 .metric-title > span:last-child { font-size: 17px; font-variant-numeric: tabular-nums; }
 .metric svg { flex: 1; min-width: 0; height: 64px; overflow: visible; color: var(--accent); }
@@ -170,6 +171,7 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .todo-check input:checked + svg { stroke-dashoffset: 0; }
 .todo-row.dragging, .tab-row.dragging { background: var(--raised); box-shadow: 0 8px 24px #0005; z-index: 3; }
 .todo-row .icon-button { opacity: 0; width: 24px; height: 24px; min-width: 24px; }
+.todo-edit-input { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--text); }
 .todo-row:hover .icon-button, .todo-row:focus-within .icon-button { opacity: 1; }
 .todo-form { display: flex; margin-top: 8px; gap: 4px; }
 .todo-form input { width: 100%; font-size: 12px; }

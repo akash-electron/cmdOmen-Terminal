@@ -41,6 +41,7 @@ test('tasks and project to-do CLI work without a tty, validate usage, and preser
   assert.equal(command('run', 'missing').status, 1);
   assert.equal(command('tasks', '--bad').status, 2);
   assert.match(command('todo', 'add', 'review tests').stdout, /1\. \[ \] review tests/);
+  assert.match(command('todo', 'edit', '1', 'review all tests').stdout, /1\. \[ \] review all tests/);
   assert.match(command('todo', 'done', '1').stdout, /\[x\]/);
   assert.match(command('todo', 'rm', '1').stdout, /No to-dos/);
   assert.equal(command('todo', 'done', '0').status, 2);
@@ -53,7 +54,7 @@ test('AI CLI emits command-only stdout, streams explanations from stdin, and nev
   const fake = join(root, 'fake-ai');
   writeFileSync(fake, `#!${process.execPath}\nconsole.log(JSON.stringify({type:'text',part:{text:'{"command":"ls -lh","explanation":"files"}'}}));\n`);
   chmodSync(fake, 0o700);
-  writeFileSync(join(root, 'config', 'cmdomen', 'config.json'), JSON.stringify({ ai: { cliCommand: fake } }));
+  writeFileSync(join(root, 'config', 'cmdomen', 'config.json'), JSON.stringify({ ai: { backend: 'opencode-agentrouter', cliCommand: fake } }));
   const result = command('ai', '--command', '--', 'list files');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, 'ls -lh\n');

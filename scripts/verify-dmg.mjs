@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import assert from 'node:assert/strict';
 const exec = promisify(execFile);
 const metadata = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const image = resolve(process.argv[2] || `release/cmdOmen-${metadata.version}-arm64.dmg`);
-const directory = await mkdtemp('/private/var/folders/r6/59zpr27x6zl9v5g750hc314m0000gn/T/opencode/cmdomen-dmg-');
+const directory = await mkdtemp(join(tmpdir(), 'cmdomen-dmg-'));
 const mount = join(directory, 'mount');
 const userData = join(directory, 'user-data');
 await mkdir(mount); await mkdir(userData); await mkdir(join(directory, 'config'));

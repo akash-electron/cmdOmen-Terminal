@@ -10,7 +10,7 @@ const root = mkdtempSync(join(tmpdir(), 'cmdomen-ai-'));
 process.env.XDG_CONFIG_HOME = root;
 process.env.CMDOMEN_AI_KEY = 'fixture-secret';
 const { saveConfig } = await import('../lib/config.js');
-const { complete, stream, explainError, suggestCommand, listModels, testConnection, parseCommand, getApiKey, setApiKey, cliEventText, sseText, claudeEventText, codexEventText, cliCommand, CLI_BACKENDS } = await import('../lib/ai.js');
+const { complete, stream, explainError, suggestCommand, listModels, testConnection, parseCommand, getApiKey, setApiKey, cliEventText, sseText, claudeEventText, codexEventText, cliCommand, CLI_BACKENDS, AI_BACKENDS, AUTO_ORDER, effectiveAI } = await import('../lib/ai.js');
 after(() => rmSync(root, { recursive: true, force: true }));
 
 test('command parsing strips fences, falls back to the first line and rejects multiline/control commands', () => {
@@ -36,6 +36,19 @@ test('CLI presets parse Claude Code and Codex events and replace stale default c
   assert.deepEqual(CLI_BACKENDS['claude-code'].args('haiku', 'p').slice(-4), ['--model', 'haiku', '--', 'p']);
   assert.equal(CLI_BACKENDS.codex.args('', 'p').includes('read-only'), true);
   assert.ok(CLI_BACKENDS['claude-code'].models.includes('opus'));
+});
+
+test('auto backend resolves to an installed CLI or the configured API, and explicit backends pass through', async () => {
+  assert.equal(AI_BACKENDS[0], 'auto');
+  assert.ok(AUTO_ORDER.every((id) => Object.hasOwn(CLI_BACKENDS, id)));
+  const explicit = { backend: 'claude-code', cliCommand: 'claude' };
+  assert.equal(await effectiveAI(explicit), explicit);
+  try {
+    const resolved = await effectiveAI({ backend: 'auto', cliCommand: 'stale', baseURL: 'http://127.0.0.1:9/v1' });
+    assert.ok(AUTO_ORDER.includes(resolved.backend) ? resolved.cliCommand === '' : resolved.backend === 'openai');
+  } catch (error) { assert.match(error.message, /No AI CLI found/); }
+  const cancelled = AbortSignal.abort();
+  await assert.rejects(effectiveAI({ backend: 'auto' }, cancelled));
 });
 
 test('OpenAI chat and responses SSE stream across split reads, with headers, models and bounded error context', async (t) => {

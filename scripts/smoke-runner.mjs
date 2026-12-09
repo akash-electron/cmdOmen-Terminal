@@ -67,9 +67,17 @@ app.whenReady().then(async () => {
   } else if (doubleClickAction === 'minimize') { await until(() => win.isMinimized(), 'titlebar double-click minimize'); win.restore(); }
   console.log(`PASS: titlebar double-click IPC follows macOS preference (${doubleClickAction})`);
   const project = fileURLToPath(new URL('../', import.meta.url));
+  await run('alias ls ll; print -r -- "LSCOLORS=$LSCOLORS"');
+  const aliasText = await evaluate('(()=>{const b=window.__omenSmoke.activePane().term.buffer.active;let t="";for(let i=0;i<b.length;i++)t+=b.getLine(i).translateToString(true)+"\\n";return t})()');
+  assert.match(aliasText, /ls='ls (?:-GF|--color=auto -F)'/, 'ls shows colours and type markers by default');
+  assert.match(aliasText, /ll='ls -lh'/);
+  assert.match(aliasText, /LSCOLORS=ExGxFxdxCxegedabagacad/);
+  await evaluate('window.__omenSmoke.activePane().term.clear()');
+  console.log('PASS: ls colours and ll/la shortcuts are set up when the user has none');
   await run(`cd ${shellQuote(project)}; echo hi; ls`);
   await until(() => evaluate('window.__omenSmoke.activePane().git?.repository'), 'Git context');
   await until(() => evaluate('document.querySelector(".metric-title > span:last-child")?.textContent !== "—"'), 'system metrics');
+  await until(() => evaluate('[...document.querySelectorAll(".metric-detail")].every(n=>/used/.test(n.textContent))'), 'used/free stats details');
   await capture(win, 'main');
   await capture(win, 'stats-tab');
   if (process.env.CMDOMEN_EDITING_BASELINE) {
@@ -173,6 +181,14 @@ app.whenReady().then(async () => {
   await delay(250);
   assert.ok(await evaluate('document.querySelector(".task-group").classList.contains("collapsed")'));
   await capture(win, 'tasks-tab');
+  await evaluate('document.querySelector(".todo-edit").click()');
+  assert.ok(await evaluate('document.activeElement?.classList.contains("todo-edit-input")'), 'edit opens an inline field');
+  await evaluate('(()=>{const f=document.querySelector(".todo-edit-input");f.value="Smoke edited";f.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}))})()');
+  await until(() => evaluate('[...document.querySelectorAll(".todo-text")].some(n=>n.textContent==="Smoke edited") && !document.querySelector(".todo-edit-input")'), 'to-do edit saved');
+  await evaluate('document.querySelector(".todo-text").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+  await evaluate('(()=>{const f=document.querySelector(".todo-edit-input");f.value="discard me";f.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))})()');
+  assert.ok(await evaluate('![...document.querySelectorAll(".todo-text")].some(n=>n.textContent==="discard me")'), 'Esc cancels a to-do edit');
+  console.log('PASS: to-do inline edit saves with Enter and cancels with Esc');
   const todoOrder = await evaluate('[...document.querySelectorAll(".todo-row")].map(r=>r.dataset.todo)');
   await evaluate('document.querySelectorAll(".todo-text")[1].dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowUp",altKey:true,bubbles:true}))');
   await until(() => evaluate(`document.querySelector('.todo-row').dataset.todo===${JSON.stringify(todoOrder[1])}`), 'keyboard to-do reorder');

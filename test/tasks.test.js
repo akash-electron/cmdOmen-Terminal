@@ -7,7 +7,7 @@ import { join } from 'node:path';
 const root = mkdtempSync(join(tmpdir(), 'cmdomen-tasks-'));
 process.env.XDG_CONFIG_HOME = join(root, 'settings');
 const { findProjectRoot, detectTasks, parseMakeTargets, parseJustRecipes, shellQuote,
-  listTodos, addTodo, toggleTodo, removeTodo, reorderTodos } = await import('../lib/tasks.js');
+  listTodos, addTodo, editTodo, toggleTodo, removeTodo, reorderTodos } = await import('../lib/tasks.js');
 after(() => rmSync(root, { recursive: true, force: true }));
 function project(name, files = {}) {
   const directory = join(root, name);
@@ -61,6 +61,10 @@ test('project to-dos persist independently with private permissions and exact re
   assert.equal(a.text, 'first');
   assert.equal(a.done, false);
   assert.ok(Date.parse(a.createdAt));
+  assert.equal(editTodo(one, a.id, '  first, edited ').text, 'first, edited');
+  assert.equal(listTodos(one)[0].text, 'first, edited');
+  assert.throws(() => editTodo(one, a.id, 'bad\nline'), /one line/);
+  assert.throws(() => editTodo(one, 'unknown', 'x'), /not found/);
   assert.equal(toggleTodo(one, a.id).done, true);
   assert.deepEqual(listTodos(two), []);
   assert.equal(statSync(join(process.env.XDG_CONFIG_HOME, 'cmdomen', 'todos.json')).mode & 0o777, 0o600);

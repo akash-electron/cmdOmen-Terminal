@@ -18,6 +18,29 @@ export function createTasksPanel(app, root) {
     const ordered = [...todos]; const [item] = ordered.splice(from, 1); ordered.splice(to, 0, item);
     await window.omen.todos.reorder({ id: paneId, ids: ordered.map((todo) => todo.id) }); await refreshTodos(paneId);
   }
+  // Inline edit: Enter or leaving the field saves, Esc cancels.
+  function editTodo(row, todoId) {
+    const label = row.querySelector('.todo-text'); if (!label || row.querySelector('.todo-edit-input')) return;
+    const original = label.textContent;
+    const field = el('input', 'todo-edit-input'); field.value = original; field.maxLength = 500; field.setAttribute('aria-label', 'Edit to-do');
+    row.draggable = false; label.replaceWith(field); field.focus(); field.select();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return; done = true;
+      const value = field.value.trim();
+      field.replaceWith(label); row.draggable = true; label.focus();
+      if (!save || !value || value === original) return;
+      label.textContent = value;
+      try { await window.omen.todos.edit({ id: row.paneId, todoId, text: value }); await refreshTodos(row.paneId); }
+      catch (error) { label.textContent = original; showError(error); }
+    };
+    field.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); finish(true); }
+      else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+    });
+    field.addEventListener('blur', () => finish(true));
+  }
   async function refreshTodos(paneId) {
     const token = ++todoGeneration;
     const result = await window.omen.todos.list({ id: paneId });
@@ -40,8 +63,13 @@ export function createTasksPanel(app, root) {
         });
         const label = el('span', 'todo-text'); label.tabIndex = 0; label.title = 'Option+Up/Down to reorder';
         const move = (delta) => { const from = todos.findIndex((item) => item.id === todo.id); return reorder(from, Math.max(0, Math.min(todos.length - 1, from + delta)), row.paneId); };
-        label.addEventListener('keydown', (event) => { if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1).catch(showError); } });
-        row.append(checkLabel, label, button('Move to-do up', () => move(-1), { glyph: 'down', className: 'icon-button up todo-move' }), button('Delete to-do', async () => {
+        label.addEventListener('keydown', (event) => {
+          if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowUp' ? -1 : 1).catch(showError); }
+          else if (event.key === 'Enter' || event.key === 'F2') { event.preventDefault(); editTodo(row, todo.id); }
+        });
+        label.addEventListener('dblclick', () => editTodo(row, todo.id));
+        label.title = 'Double-click or Enter to edit · Option+Up/Down to reorder';
+        row.append(checkLabel, label, button('Edit to-do', () => editTodo(row, todo.id), { glyph: 'pencil', className: 'icon-button todo-edit' }), button('Move to-do up', () => move(-1), { glyph: 'down', className: 'icon-button up todo-move' }), button('Delete to-do', async () => {
           const paneId = row.paneId; row.inert = true;
           try { await window.omen.todos.remove({ id: paneId, todoId: todo.id }); todoRows.delete(todo.id); await collapseRow(row); await refreshTodos(paneId); }
           catch (error) { row.inert = false; throw error; }
@@ -63,7 +91,7 @@ export function createTasksPanel(app, root) {
       }
       row.paneId = paneId; row.classList.toggle('done', todo.done);
       const check = row.querySelector('input'); check.checked = todo.done; check.setAttribute('aria-label', `Complete ${todo.text}`);
-      row.querySelector('.todo-text').textContent = todo.text;
+      const text = row.querySelector('.todo-text'); if (text) text.textContent = todo.text;
       row.querySelector('.todo-move').disabled = index === 0;
       const current = todoRoot.children[index]; if (current !== row) todoRoot.insertBefore(row, current || null);
     }), '.todo-row');

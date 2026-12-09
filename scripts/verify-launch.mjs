@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -5,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
-const directory = await mkdtemp('/private/var/folders/r6/59zpr27x6zl9v5g750hc314m0000gn/T/opencode/cmdomen-launch-');
+const directory = await mkdtemp(join(tmpdir(), 'cmdomen-launch-'));
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 await mkdir(join(directory, 'config'), { recursive: true });
 await writeFile(join(directory, 'session.json'), JSON.stringify({ version: 1, active: 'restored-tab', tabs: [{ id: 'restored-tab', title: 'Restored workspace', layout: { type: 'split', direction: 'vertical', ratio: 0.4, first: { type: 'pane', id: 'old-first', cwd }, second: { type: 'pane', id: 'old-second', cwd } } }] }));

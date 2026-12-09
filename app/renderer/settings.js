@@ -84,9 +84,9 @@ export function createSettings(boot) {
         gemini: ['gemini', '', 'Gemini CLI', 'Blank uses its default model'],
         custom: ['', '', 'Custom CLI (plain text)', 'The prompt is passed as the last argument; stdout is shown as the answer'],
       };
-      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [...Object.entries(presets).map(([value, item]) => [value, item[2]]), ['openai', 'OpenAI-compatible API (XingchiAPI, OpenRouter, Ollama…)']] });
+      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [['auto', 'Auto-detect (first installed AI CLI)'], ...Object.entries(presets).map(([value, item]) => [value, item[2]]), ['openai', 'OpenAI-compatible API (XingchiAPI, OpenRouter, Ollama…)']] });
       const cli = el('div', 'settings-group');
-      const command = field(cli, 'CLI command', 'ai', 'cliCommand', { fallback: 'opencode-agentrouter' });
+      const command = field(cli, 'CLI command', 'ai', 'cliCommand');
       const cliModel = field(cli, 'CLI model', 'ai', 'cliModel', { help: 'Blank uses the default for this backend.' });
       const cliHelp = cliModel.parentElement?.querySelector('small');
       cliModel.setAttribute('list', 'ai-cli-models');

@@ -24,7 +24,8 @@ Cmd+F opens terminal search with regex, case, and whole-word modes, highlighted 
 
 Pick the backend and model from the pill next to **Send** in the Ask AI panel: tabs switch backends, the search box filters models (or takes any model name), and ↑/↓/Enter/Tab/Esc work from the keyboard. Choosing a model saves it. The same options live in **Settings → AI**:
 
-- **OpenCode (AgentRouter / XingchiAPI)**: the default. Runs `opencode-agentrouter`; a blank model uses `xingchiapi/gpt-6.1-sol`.
+- **Auto-detect**: the default. Uses the first installed CLI in this order: `opencode-agentrouter`, Claude Code, OpenCode, Codex, Gemini. If none is installed and an API base URL is set, it uses the API. The pill shows which one it picked, for example *Auto · Claude*.
+- **OpenCode (AgentRouter / XingchiAPI)**: runs `opencode-agentrouter`; a blank model uses `xingchiapi/gpt-6.1-sol`.
 - **OpenCode**, **Claude Code** (`claude -p`, tools off), **Codex CLI** (`codex exec`, read-only sandbox; needs `codex login`), **Gemini CLI**.
 - **Custom CLI**: any command that takes the prompt as its last argument and prints the answer.
 - **OpenAI-compatible API**: any `/v1` endpoint (XingchiAPI, OpenRouter, Ollama). The key is saved in Keychain.

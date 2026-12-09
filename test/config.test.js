@@ -11,7 +11,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 
 test('config respects XDG, merges nested defaults, and writes atomically with private permissions', () => {
   assert.equal(configDir, join(root, 'cmdomen'));
-  assert.equal(loadConfig().ai.backend, 'opencode-agentrouter');
+  assert.equal(loadConfig().ai.backend, 'auto');
   saveConfig({ ai: { model: 'example', headers: { 'X-Project': 'test' } }, appearance: { fontSize: 15 } });
   saveConfig({ ai: { api: 'responses' } });
   const config = loadConfig();
@@ -32,7 +32,7 @@ test('bad config returns fresh defaults and logs only once without exposing its 
   try {
     const one = loadConfig();
     one.ai.backend = 'changed';
-    assert.equal(loadConfig().ai.backend, 'opencode-agentrouter');
+    assert.equal(loadConfig().ai.backend, 'auto');
     assert.equal(messages.length, 1);
     assert.doesNotMatch(messages[0], /private-content/);
   } finally { console.error = original; }

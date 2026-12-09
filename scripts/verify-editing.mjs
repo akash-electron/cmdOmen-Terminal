@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -10,7 +11,7 @@ import { shellQuote } from '../app/platform.js';
 
 // Exercise the shipped renderer through Chromium input events and the public
 // preload bridge. No smoke-only renderer handles or extra production IPC.
-const directory = await mkdtemp('/private/var/folders/r6/59zpr27x6zl9v5g750hc314m0000gn/T/opencode/cmdomen-editing-');
+const directory = await mkdtemp(join(tmpdir(), 'cmdomen-editing-'));
 const exec = promisify(execFile);
 async function clipboardWrite(text) {
   const copyProcess = spawn('/usr/bin/pbcopy', [], { stdio: ['pipe', 'ignore', 'pipe'] });

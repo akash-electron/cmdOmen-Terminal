@@ -37,6 +37,7 @@ export function renderMarkdown(root, text, insert) {
 
 // Keep in step with CLI_BACKENDS in lib/ai.js: [id, tab label, full name, model used when blank].
 export const AI_BACKENDS = [
+  ['auto', 'Auto', 'Auto-detect', ''],
   ['opencode-agentrouter', 'XingchiAPI', 'XingchiAPI / AgentRouter', 'xingchiapi/gpt-6.1-sol'],
   ['claude-code', 'Claude', 'Claude Code', ''],
   ['opencode', 'OpenCode', 'OpenCode', ''],
@@ -65,19 +66,29 @@ function createModelPicker(anchor) {
   const refresh = button('Refresh', () => load(true), { glyph: 'refresh' });
   footer.append(note, refresh);
   pop.append(tabs, search, list, footer); anchor.append(pop);
-  let config = {}; let viewing = 'opencode-agentrouter'; let models = []; let active = 0; let loading = 0; let failure = '';
+  let config = {}; let viewing = 'auto'; let detected = null; let models = []; let active = 0; let loading = 0; let failure = '';
   for (const [id, label] of AI_BACKENDS) {
     const tab = button(label, () => { viewing = id; search.value = ''; load(); search.focus(); });
     tab.dataset.backend = id; tab.setAttribute('role', 'tab'); tabs.append(tab);
   }
+  // For Auto, ask the main process which installed CLI it will use.
+  function detect() {
+    window.omen.ai.detect().then((id) => { detected = id || ''; label(); if (!pop.hidden) render(); }).catch(() => { detected = ''; label(); });
+  }
   function label() {
-    const backend = config.backend || 'opencode-agentrouter';
+    const backend = config.backend || 'auto';
+    if (backend === 'auto') {
+      pillText.textContent = detected ? `Auto · ${backendInfo(detected)[1]}` : 'Auto';
+      pill.title = detected ? `Auto-detect · using ${backendInfo(detected)[2]}` : detected === '' ? 'Auto-detect · no AI CLI found' : 'Auto-detect';
+      return;
+    }
     const chosen = config[modelKey(backend)] || backendInfo(backend)[3];
     pillText.textContent = chosen ? shortModel(chosen) : backendInfo(backend)[1];
     pill.title = `${backendInfo(backend)[2]} · ${chosen || 'default model'}`;
   }
   function items() {
     const query = search.value.trim().toLowerCase();
+    if (viewing === 'auto') return [{ id: '', name: 'Auto-detect', detail: detected ? `Using ${backendInfo(detected)[2]}` : detected === '' ? 'No AI CLI found yet' : 'Checking installed CLIs…', group: '' }];
     const fallback = backendInfo(viewing)[3];
     const rows = [{ id: '', name: 'Default', detail: fallback || 'from the CLI configuration', group: '' }];
     for (const id of models) rows.push({ id, name: shortModel(id), detail: aliasDetail[id] || '', group: id.includes('/') ? id.slice(0, id.indexOf('/')) : '' });
@@ -104,6 +115,7 @@ function createModelPicker(anchor) {
     });
     if (loading) nodes.push(el('p', 'model-empty muted shimmer-text', 'Loading models…'));
     else if (failure) nodes.push(el('p', 'model-empty danger', failure));
+    else if (viewing === 'auto') nodes.push(el('p', 'model-empty muted', 'Uses the first installed CLI: XingchiAPI, Claude Code, OpenCode, Codex, then Gemini.'));
     else if (rows.length === 1 && !models.length && !search.value) nodes.push(el('p', 'model-empty muted', 'This backend has no model list. Type a model name above.'));
     list.replaceChildren(...nodes);
     note.textContent = loading ? '' : models.length ? `${models.length} models` : '';
@@ -111,6 +123,7 @@ function createModelPicker(anchor) {
   }
   async function load(refreshing = false) {
     const ticket = ++loading === 0 ? ++loading : loading; failure = ''; models = []; active = 0; render();
+    if (viewing === 'auto') detect();
     try {
       const result = await window.omen.ai.models({ backend: viewing, refresh: refreshing });
       if (ticket === loading) models = result;
@@ -119,13 +132,13 @@ function createModelPicker(anchor) {
   }
   async function choose(id) {
     close();
-    const patch = { backend: viewing, [modelKey(viewing)]: id };
+    const patch = viewing === 'auto' ? { backend: 'auto', cliModel: '' } : { backend: viewing, [modelKey(viewing)]: id };
     config = { ...config, ...patch }; label();
     try { config = (await window.omen.settings.save({ ai: patch })).ai || config; label(); }
     catch (error) { showError(error); }
   }
   function open() {
-    viewing = config.backend || 'opencode-agentrouter'; search.value = '';
+    viewing = config.backend || 'auto'; search.value = '';
     pop.hidden = false; pill.setAttribute('aria-expanded', 'true'); load(); search.focus();
     document.addEventListener('pointerdown', outside, true);
   }
@@ -146,7 +159,7 @@ function createModelPicker(anchor) {
       event.preventDefault(); const index = AI_BACKENDS.findIndex(([id]) => id === viewing); viewing = AI_BACKENDS[(index + 1) % AI_BACKENDS.length][0]; load();
     }
   });
-  function apply(next) { config = next || {}; label(); if (!pop.hidden) render(); }
+  function apply(next) { config = next || {}; label(); if ((config.backend || 'auto') === 'auto') detect(); if (!pop.hidden) render(); }
   window.omen.settings.get().then((settings) => apply(settings.ai)).catch(showError);
   window.omen.settings.onChange((settings) => apply(settings.ai));
   return pill;

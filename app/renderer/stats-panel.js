@@ -11,6 +11,31 @@ export function metricPercentages(stats) {
   };
 }
 
+// Memory uses 1024-based units like Activity Monitor; disk uses 1000-based units like Finder.
+export function formatSize(bytes, base = 1024) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']; let value = bytes, unit = 0;
+  while (value >= base && unit < units.length - 1) { value /= base; unit++; }
+  return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+export function metricDetails(stats, cores = 0) {
+  const details = { cpu: '', ram: '', disk: '' };
+  if (Number.isFinite(stats.cpuPercent)) {
+    const used = percentage(stats.cpuPercent);
+    details.cpu = `${Math.round(used)}% used · ${Math.round(100 - used)}% idle${cores > 0 ? ` · ${cores} cores` : ''}`;
+  }
+  if (stats.memory?.totalBytes > 0 && Number.isFinite(stats.memory.usedBytesEstimate)) {
+    const { usedBytesEstimate: used, totalBytes: total } = stats.memory;
+    details.ram = `${formatSize(used)} used · ${formatSize(Math.max(0, total - used))} free of ${formatSize(total)}`;
+  }
+  if (stats.disk?.totalBytes > 0 && Number.isFinite(stats.disk.availableBytes)) {
+    const { availableBytes: free, totalBytes: total } = stats.disk;
+    details.disk = `${formatSize(total - free, 1000)} used · ${formatSize(free, 1000)} free of ${formatSize(total, 1000)}`;
+  }
+  return details;
+}
+
 export function sparkline(values, width = 112, height = 28) {
   if (!values.length) return '';
   return values.map((value, index) => `${(index / Math.max(1, values.length - 1) * width).toFixed(1)},${(height - Math.max(0, Math.min(100, value)) / 100 * (height - 4) - 2).toFixed(1)}`).join(' ');
@@ -58,7 +83,8 @@ export function createStatsPanel(app, root) {
     const area = make('path', { fill: `url(#${gradientId})`, class: 'chart-area' });
     const line = make('path', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', class: 'chart-line' });
     const dot = make('circle', { r: '2.5', fill: 'currentColor', class: 'chart-dot' }); dot.style.opacity = '0';
-    svg.append(defs, grid, area, line, dot); row.append(title, svg); metrics.append(row); rows[key] = { value, line, area, dot, displayed: [], frame: null };
+    const detail = el('p', 'metric-detail muted', '—');
+    svg.append(defs, grid, area, line, dot); row.append(title, svg, detail); metrics.append(row); rows[key] = { value, detail, line, area, dot, displayed: [], frame: null };
   }
   function refreshGit() {
     const pane = app.activePane(); const status = pane?.git;
@@ -71,8 +97,10 @@ export function createStatsPanel(app, root) {
   window.omen.stats.onChange((stats) => {
     const percentages = metricPercentages(stats);
     const available = { cpu: Number.isFinite(stats.cpuPercent), ram: stats.memory?.totalBytes > 0 && Number.isFinite(stats.memory.usedBytesEstimate), disk: stats.disk?.totalBytes > 0 && Number.isFinite(stats.disk.availableBytes) };
+    const details = metricDetails(stats, navigator.hardwareConcurrency || 0);
     for (const [key, value] of Object.entries(percentages)) {
-      const row = rows[key]; if (!available[key]) { row.value.textContent = '—'; continue; }
+      const row = rows[key]; row.detail.textContent = details[key] || 'Unavailable';
+      if (!available[key]) { row.value.textContent = '—'; continue; }
       history[key] = sampleHistory(history[key], value);
       tweenNumber(row.value, value, (number) => `${Math.round(number)}%`);
       cancelAnimationFrame(row.frame);
@@ -86,8 +114,6 @@ export function createStatsPanel(app, root) {
       }
       paint(started);
     }
-    rows.ram.value.title = available.ram ? `${(stats.memory.usedBytesEstimate / 1024 ** 3).toFixed(1)} / ${(stats.memory.totalBytes / 1024 ** 3).toFixed(1)} GiB` : 'Unavailable';
-    rows.disk.value.title = stats.disk ? `${(stats.disk.availableBytes / 1024 ** 3).toFixed(1)} GiB free` : 'Unavailable';
   });
   return { refresh: refreshGit };
 }

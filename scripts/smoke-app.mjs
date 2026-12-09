@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const temp = '/private/var/folders/r6/59zpr27x6zl9v5g750hc314m0000gn/T/opencode';
+const temp = tmpdir();
 const directory = await mkdtemp(join(temp, 'cmdomen-smoke-'));
 await mkdir(join(directory, 'config'), { recursive: true });
 // A local SSE fixture verifies the real main-process AI bridge without sending
