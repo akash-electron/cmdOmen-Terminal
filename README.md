@@ -24,7 +24,7 @@ Both use the same zsh integration (`shell/`) and the same core (`lib/`). A featu
 
 1. [Download `cmdOmen-arm64.dmg`](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-arm64.dmg) (older builds are on [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases)). This build is for Apple Silicon Macs only.
 2. Open the DMG and drag **cmdOmen** to **Applications**.
-3. The app isn't signed yet. The first time you open it, **right-click cmdOmen → Open**, then confirm.
+3. The app isn't notarized by Apple yet, so the first launch is blocked. Open **System Settings → Privacy & Security**, scroll to the message about cmdOmen and click **Open Anyway**, then confirm. Or run `xattr -dr com.apple.quarantine /Applications/cmdOmen.app` once in Terminal.
 
 What you get:
 

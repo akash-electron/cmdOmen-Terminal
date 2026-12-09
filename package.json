@@ -89,7 +89,7 @@
       ],
       "icon": "build/icon.icns",
       "hardenedRuntime": false,
-      "identity": null
+      "identity": "-"
     },
     "dmg": {
       "title": "cmdOmen",
