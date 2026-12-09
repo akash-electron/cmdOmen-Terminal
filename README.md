@@ -2,7 +2,7 @@
 
 **A zsh terminal for macOS with command blocks, AI help that never runs anything on its own, project tasks, and live Git & system stats.** Use it as a native Mac app, or as a full-screen workbench inside the terminal you already have.
 
-[Download for Mac](https://github.com/akash-electron/cmdOmen-Terminal/releases) · [Mac app guide](docs/APP.md) · [Terminal workbench](#terminal-workbench) · [AI help](#ai-help) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
+[**Download for Mac**](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-arm64.dmg) · [Mac app guide](docs/APP.md) · [Terminal workbench](#terminal-workbench) · [AI help](#ai-help) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
 
 ![cmdOmen Mac app: tabs on the left, a zsh pane with command blocks in the centre, Git and live CPU, memory and disk charts on the right](build/screens/after-main.png)
 
@@ -22,7 +22,7 @@ Both use the same zsh integration (`shell/`) and the same core (`lib/`). A featu
 
 ## Mac app
 
-1. Download `cmdOmen-…-arm64.dmg` from [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases). This build is for Apple Silicon Macs only.
+1. [Download `cmdOmen-arm64.dmg`](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-arm64.dmg) (older builds are on [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases)). This build is for Apple Silicon Macs only.
 2. Open the DMG and drag **cmdOmen** to **Applications**.
 3. The app isn't signed yet. The first time you open it, **right-click cmdOmen → Open**, then confirm.
 
