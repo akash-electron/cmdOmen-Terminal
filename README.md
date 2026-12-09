@@ -39,6 +39,38 @@ What you get:
 
 See the [Mac app guide](docs/APP.md) for all shortcuts and settings. To build it yourself, run `npm ci && npm run app` to start it, or `npm run dist` to make the DMG.
 
+## Latest release
+
+### [v0.6.0-beta.3](https://github.com/akash-electron/cmdOmen-Terminal/releases/tag/v0.6.0-beta.3) (latest)
+
+Features added:
+
+- **AI auto-detect** is the new default. cmdOmen uses the first AI CLI you have installed (opencode-agentrouter, Claude Code, opencode, Codex, then Gemini CLI), or your configured API. The model picker shows which one it chose.
+- **Edit to-dos in place** with the pencil button, a double-click, Enter or F2. Enter or clicking away saves, and Esc cancels. From the terminal, run `todo edit <n> <text>`.
+- **Stats show real numbers.** Next to each percentage you see used, free and total, for example `12.7 GB used · 3.3 GB free of 16.0 GB`.
+- **Colourful `ls`** with type markers, plus `ll` and `la` shortcuts.
+
+Bug fixes:
+
+- AI no longer fails on Macs without opencode-agentrouter. The old default assumed it was installed; Auto picks whatever you have.
+- To-do list refresh no longer breaks while a to-do is being edited.
+
+### [v0.6.0-beta.2](https://github.com/akash-electron/cmdOmen-Terminal/releases/tag/v0.6.0-beta.2)
+
+Features added:
+
+- Choose the AI backend and model from the chat: opencode-agentrouter (XingchiAPI models), opencode, Claude Code, Codex, Gemini CLI, a custom CLI or an OpenAI-compatible API.
+- Enter sends and Shift+Enter adds a line. An animated indicator shows the elapsed time, and Esc stops an answer.
+- New app icon.
+
+Bug fixes:
+
+- macOS no longer says the downloaded app is "damaged": the app is now signed correctly.
+- CLI backends now start when the app is opened from Finder (fixes "exited 127").
+- Copy and copy-on-select no longer fail with "Write permission denied".
+
+Every build is on [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases).
+
 ## Features
 
 - **Find commands while you type.** You get project-aware history, Git and GitHub CLI suggestions, and real directory names. Right Arrow inserts a suggestion without running it.
