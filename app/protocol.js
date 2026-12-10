@@ -23,6 +23,7 @@ export function parseOsc(payload) {
   if (type === 'cwd' && value.length <= 120) return { type, value };
   if (type === 'path' && (/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(value) || value.startsWith('/')) && value.length <= 4096) return { type, value };
   if (type === 'branch' && /^[a-zA-Z0-9._/-]{0,24}$/.test(value)) return { type, value };
+  if (type === 'ai' && value === 'done') return { type, value: null };
   if (type === 'cmd' || type === 'ai') {
     const decoded = decode(value);
     return decoded === null ? null : { type, value: decoded };

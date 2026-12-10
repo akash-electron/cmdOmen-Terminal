@@ -9,6 +9,7 @@ import { parseOsc } from '../protocol.js';
 import { terminalTheme } from './themes.js';
 import { attachBlocks } from './blocks.js';
 import { createFind } from './find.js';
+import { createLoader } from './loader.js';
 import { el, button, icon, showError, copy, dialogForm, writeClipboard, keyLabel } from './dom.js';
 import { destructiveCommand } from './safety.js';
 import { terminalKeyHandler, copySelection } from './editing.js';
@@ -28,8 +29,7 @@ export async function createPane(cwd, app) {
   const footer = el('footer', 'pane-footer'); pane.hint = el('span', 'hint-pill'); pane.hint.hidden = true;
   pane.branchLabel = el('span', 'muted'); footer.append(pane.hint, pane.branchLabel);
   pane.paste = el('div', 'paste-chip'); pane.paste.hidden = true; pane.paste.setAttribute('role', 'status');
-  pane.shimmer = el('div', 'ai-shimmer', 'Asking AI…'); pane.shimmer.hidden = true;
-  pane.element.append(header, pane.host, pane.paste, pane.shimmer, footer);
+  pane.element.append(header, pane.host, pane.paste, footer);
   const appearance = app.settings.appearance;
   const term = new Terminal({ allowProposedApi: true, fontFamily: appearance.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: appearance.fontSize, lineHeight: appearance.lineHeight, cursorStyle: appearance.cursorStyle, cursorBlink: appearance.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme), allowTransparency: true, screenReaderMode: true, macOptionIsMeta: window.omen.platform === 'darwin', minimumContrastRatio: 4.5, overviewRulerWidth: 8 });
   pane.term = term;
@@ -62,20 +62,43 @@ export async function createPane(cwd, app) {
     await window.omen.pty.runApproved({ id: pane.id, command, approved: true, confirmation }); term.focus();
   }, explain: (block) => app.explain(pane, block) });
   pane.find = createFind(pane);
+  // `# request` loader: drawn right after the typed request on the prompt line,
+  // not in a bar below the terminal. The shell sends ai=done when the answer lands.
+  function stopAiLoader() {
+    const current = pane.aiLoader; pane.aiLoader = null;
+    if (!current) return;
+    current.loader.stop(); current.decoration?.dispose(); current.marker?.dispose();
+  }
+  function startAiLoader() {
+    stopAiLoader();
+    const buffer = term.buffer.active;
+    if (buffer.type !== 'normal') return;
+    const marker = term.registerMarker(0); if (!marker) return;
+    const x = Math.min(buffer.cursorX + 1, Math.max(0, term.cols - 2));
+    const decoration = term.registerDecoration({ marker, x, width: Math.max(1, term.cols - x), layer: 'top' });
+    const roomy = term.cols - x >= 40; // narrow panes drop the stop hint instead of clipping the verb
+    const loader = createLoader('command', window.omen.platform === 'win32' || !roomy ? '' : 'Ctrl+C to stop');
+    if (!decoration) { loader.stop(); marker.dispose(); return; }
+    decoration.onRender((node) => {
+      node.classList.add('inline-ai-loader');
+      if (loader.root.parentNode !== node) node.replaceChildren(loader.root);
+    });
+    pane.aiLoader = { marker, decoration, loader };
+  }
   term.parser.registerOscHandler(6977, (payload) => {
     const event = parseOsc(payload); if (!event) return true;
     if (event.type === 'path') { pane.cwd = event.value; pane.title.textContent = event.value.replace(app.home, '~'); app.contextChanged(pane); }
     if (event.type === 'branch') { pane.branch = event.value; pane.branchLabel.textContent = event.value ? `⑂ ${event.value}` : ''; }
-    if (event.type === 'prompt') { pane.prompt = event.value; if (event.value) { pane.promptMarker?.dispose(); pane.promptMarker = term.registerMarker(0); pane.running = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = pane.exitCode ? `Exit ${pane.exitCode}` : 'Ready'; app.contextChanged(pane); } }
-    if (event.type === 'cmd') { pane.command = event.value; pane.running = true; pane.prompt = false; pane.shimmer.hidden = true; pane.stateLabel.textContent = 'Running'; pane.blocks.start(event.value); app.remember(pane, event.value); }
+    if (event.type === 'prompt') { pane.prompt = event.value; if (event.value) { pane.promptMarker?.dispose(); pane.promptMarker = term.registerMarker(0); pane.running = false; stopAiLoader(); pane.stateLabel.textContent = pane.exitCode ? `Exit ${pane.exitCode}` : 'Ready'; app.contextChanged(pane); } }
+    if (event.type === 'cmd') { pane.command = event.value; pane.running = true; pane.prompt = false; stopAiLoader(); pane.stateLabel.textContent = 'Running'; pane.blocks.start(event.value); app.remember(pane, event.value); }
     if (event.type === 'exit') { pane.running = false; pane.exitCode = event.code; pane.blocks.finish(event.code, event.duration); pane.stateLabel.textContent = event.code ? `Exit ${event.code}` : 'Ready'; app.finished(pane, event); }
     if (event.type === 'hint') { pane.hint.hidden = !event.value; if (event.value) pane.hint.textContent = `${event.value.source}  ${event.value.index}/${event.value.total}  ⌥/`; pane.hint.title = event.value?.detail ?? ''; }
     if (event.type === 'paste') {
       if (event.value) pane.paste.textContent = `▤ ${event.lines ?? 'Multiple'} lines pasted · ↵ review · ⌫ remove · ⌃G discard`;
       setVisible(pane.paste, event.value);
     }
-    if (event.type === 'ai') { pane.shimmer.hidden = false; }
-    if (event.type === 'clear') { pane.blocks.clear(); term.clear(); }
+    if (event.type === 'ai') { if (event.value === null) stopAiLoader(); else startAiLoader(); }
+    if (event.type === 'clear') { stopAiLoader(); pane.blocks.clear(); term.clear(); }
     app.renderTabs();
     return true;
   });
@@ -146,6 +169,6 @@ export async function createPane(cwd, app) {
     }
     pane.scheduleFit();
   };
-  pane.dispose = () => { cancelAnimationFrame(pane.fitFrame); clearTimeout(hoverTimer); pane.observer?.disconnect(); pane.find.dispose(); pane.blocks.dispose(); pane.disposables.forEach((value) => value.dispose()); term.dispose(); pane.element.remove(); };
+  pane.dispose = () => { stopAiLoader(); cancelAnimationFrame(pane.fitFrame); clearTimeout(hoverTimer); pane.observer?.disconnect(); pane.find.dispose(); pane.blocks.dispose(); pane.disposables.forEach((value) => value.dispose()); term.dispose(); pane.element.remove(); };
   return pane;
 }

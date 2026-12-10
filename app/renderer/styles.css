@@ -108,7 +108,6 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .paste-chip.leaving { animation: chip-leave var(--fast) var(--ease-out) forwards; }
 @keyframes chip-enter { from { opacity: 0; translate: 0 8px; scale: .98; } }
 @keyframes chip-leave { to { opacity: 0; translate: 0 4px; scale: .98; } }
-.ai-shimmer { color: var(--accent); padding: 8px 28px; background: linear-gradient(100deg, transparent, var(--raised), transparent); background-size: 220% 100%; animation: shimmer 1.8s ease-in-out infinite; }
 .block-decoration { overflow: visible !important; width: 1px !important; }
 .block-decoration::after { content: ''; position: absolute; top: -3px; left: 0; width: var(--term-width); border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent); pointer-events: none; }
 .block-mark { position: absolute; left: -24px; top: -3px; padding: 0; min-height: 20px; height: 20px; width: 22px; color: var(--accent); font: 12px -apple-system, sans-serif; }
@@ -333,5 +332,7 @@ dialog::backdrop { background: #0005; }
 .ai-loader-verb { color: var(--accent); background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 35%, var(--text) 50%, var(--accent) 65%, var(--accent) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: ai-sheen 2s linear infinite; }
 @keyframes ai-sheen { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 .ai-loader-time { font-size: 10px; }
+.inline-ai-loader { pointer-events: none; overflow: visible !important; }
+.inline-ai-loader .ai-loader { margin: 0; min-height: 0; height: 100%; gap: 6px; padding-left: 4px; white-space: nowrap; font-size: 0.92em; }
 .chat-messages, .chat-assistant, .chat-user { user-select: text; -webkit-user-select: text; }
 @media (prefers-reduced-motion: reduce) { .ai-loader-glyph::before, .ai-loader-verb { animation: none; } .ai-loader-verb { -webkit-text-fill-color: var(--accent); } }

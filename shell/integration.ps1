@@ -76,7 +76,7 @@ try {
         $answer = (& $env:CMDOMEN_NODE $env:CMDOMEN_CLI ai --command -- $request 2>$null | Out-String).Trim()
         $ok = $LASTEXITCODE -eq 0
         $global:LASTEXITCODE = $saved
-        Write-CmdOmenOsc 'prompt' 'on'  # hides the 'Asking AI' indicator
+        Write-CmdOmenOsc 'ai' 'done'  # removes the inline loader
         if ($ok -and $answer -and $answer.Length -le 8192 -and $answer -notmatch '[\x00-\x1f\x7f-\x9f]') {
           [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
           [Microsoft.PowerShell.PSConsoleReadLine]::Insert($answer)

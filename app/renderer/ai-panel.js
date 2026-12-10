@@ -1,5 +1,6 @@
 import { el, button, icon, copy, dialogForm, showError } from './dom.js';
 import { readBlockOutput } from './blocks.js';
+import { createLoader } from './loader.js';
 import { destructiveCommand, parsePlan } from './safety.js';
 
 export function renderMarkdown(root, text, insert) {
@@ -163,24 +164,6 @@ function createModelPicker(anchor) {
   window.omen.settings.get().then((settings) => apply(settings.ai)).catch(showError);
   window.omen.settings.onChange((settings) => apply(settings.ai));
   return pill;
-}
-
-// Working indicator: a cycling star glyph, a shimmering verb and elapsed time.
-// It stays under the streamed answer until the response finishes.
-const VERBS = { chat: ['Electronning', 'Devving', 'Thinking', 'Reading context', 'Working it out', 'Composing'], explain: ['Electronning', 'Reading the error', 'Devving', 'Tracing the cause', 'Finding a fix'], plan: ['Electronning', 'Planning', 'Devving', 'Breaking it down', 'Writing steps'] };
-function createLoader(mode) {
-  const root = el('div', 'ai-loader'); root.setAttribute('role', 'status');
-  const glyph = el('span', 'ai-loader-glyph'); glyph.setAttribute('aria-hidden', 'true');
-  const verb = el('span', 'ai-loader-verb'); const time = el('span', 'ai-loader-time muted');
-  root.append(glyph, verb, time);
-  const verbs = VERBS[mode] || VERBS.chat; const started = performance.now(); let tick = 0;
-  const update = () => {
-    const seconds = Math.floor((performance.now() - started) / 1000);
-    verb.textContent = `${verbs[Math.floor(tick / 4) % verbs.length]}…`; verb.dataset.text = verb.textContent;
-    time.textContent = seconds ? `${seconds}s · Esc to stop` : 'Esc to stop'; tick++;
-  };
-  update(); const timer = setInterval(update, 1000);
-  return { root, stop() { clearInterval(timer); root.remove(); } };
 }
 
 export function createAIPanel(app, root) {

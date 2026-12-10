@@ -18,6 +18,7 @@ test('app OSC parser validates every protocol payload and UTF-8', () => {
   assert.equal(parseOsc('cwd=~/hello').value, '~/hello');
   assert.equal(parseOsc('path=/a b').value, '/a b');
   assert.equal(parseOsc('branch=feature/a').value, 'feature/a');
+  assert.deepEqual(parseOsc('ai=done'), { type: 'ai', value: null });
   for (const type of ['cmd', 'ai']) assert.equal(parseOsc(`${type}=${Buffer.from('echo नमस्ते').toString('base64')}`).value, 'echo नमस्ते');
   assert.deepEqual(parseOsc('exit=255|1234'), { type: 'exit', code: 255, duration: 1234 });
   assert.deepEqual(parseOsc('hint=history|2|3|local project').value, { source: 'history', index: 2, total: 3, detail: 'local project' });

@@ -97,7 +97,7 @@ _cmdomen_redraw() {
   emulate -L zsh
   _cmdomen_clear_ghost
   if (( _cmdomen_ai_fd >= 0 )); then
-    POSTDISPLAY=' ⠋ asking AI…'
+    _cmdomen_ai_pending_display
     return 0
   fi
   if (( ${#_cmdomen_pastes} )); then
@@ -445,11 +445,19 @@ _cmdomen_review_or_accept() {
   fi
 }
 
+# The app draws an animated loader after the request itself; --plain shows text.
+_cmdomen_ai_pending_display() {
+  if (( _cmdomen_tui )); then POSTDISPLAY=''
+  else POSTDISPLAY=' ✻ Electronning…  (Ctrl+C to stop)'
+  fi
+}
+
 _cmdomen_close_ai() {
   if (( _cmdomen_ai_fd >= 0 )); then
     zle -F "$_cmdomen_ai_fd"
     exec {_cmdomen_ai_fd}<&-
     _cmdomen_ai_fd=-1
+    (( _cmdomen_tui )) && builtin printf '\e]6977;ai=done\e\\'
   fi
   POSTDISPLAY=''
 }
@@ -494,7 +502,7 @@ _cmdomen_ask_command() {
   )
   IFS= builtin read -r -u "$_cmdomen_ai_fd" _cmdomen_ai_pid
   zle -F -w "$_cmdomen_ai_fd" _cmdomen_ai_read
-  POSTDISPLAY=' ⠋ asking AI…'
+  _cmdomen_ai_pending_display
   zle -R
 }
 

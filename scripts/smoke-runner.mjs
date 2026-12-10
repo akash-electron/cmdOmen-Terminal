@@ -164,6 +164,16 @@ app.whenReady().then(async () => {
   await until(() => evaluate('!!document.querySelector(".ai-loader-verb")'), 'working indicator'); await delay(1200);
   await capture(win, 'ai-loader');
   await until(() => evaluate('!document.querySelector(".ai-loader") && !document.querySelector(".composer-controls .primary").disabled'), 'indicator removed after answer');
+  // `# request` at the prompt: the loader sits after the typed text and leaves when the answer lands.
+  await evaluate('window.__omenSmoke.workspace.zoom(); window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:"\\x0c"})'); await delay(400);
+  await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:"# smoke-slow list files\\r"})');
+  await until(() => evaluate('!!document.querySelector(".inline-ai-loader .ai-loader-verb")'), 'inline # loader'); await delay(1200);
+  const inline = await evaluate('(()=>{const l=document.querySelector(".inline-ai-loader .ai-loader").getBoundingClientRect(),t=document.querySelector(".pane.focused .xterm-screen").getBoundingClientRect();return {inside:l.left>=t.left&&l.right<=t.right+1&&l.top>=t.top&&l.bottom<=t.bottom+1,text:document.querySelector(".inline-ai-loader").textContent}})()');
+  assert.ok(inline.inside, `inline loader inside the terminal: ${JSON.stringify(inline)}`);
+  await capture(win, 'inline-ai-loader');
+  await until(() => evaluate('!document.querySelector(".inline-ai-loader")'), 'inline loader removed after answer', 20000);
+  await evaluate('window.omen.pty.write({id:window.__omenSmoke.activePane().id,data:"\\x15"}); window.__omenSmoke.workspace.zoom(); true');
+  console.log('PASS: # request shows an inline loader that clears after the answer');
   await evaluate('document.querySelector(".agent-toggle input").checked=true; window.__omenSmoke.ai.ask("Make a smoke plan")');
   await until(() => evaluate('document.querySelectorAll(".plan-step").length===2'), 'AI command plan');
   assert.ok(await evaluate('!document.querySelector(".plan-step.destructive input").hidden'));
