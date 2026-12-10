@@ -2,7 +2,7 @@
 
 **A PowerShell terminal for Windows and zsh terminal for macOS with command blocks, AI help that never runs anything on its own, project tasks, and live Git & system stats.** Use it as a native Electron app, or as a full-screen workbench inside the terminal you already have.
 
-[**Download for Mac**](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-arm64.dmg) · [**Download for Windows (beta)**](https://github.com/akash-electron/cmdOmen-Terminal/releases/download/v0.6.0-beta.4-windows/cmdOmen-Setup-x64.exe) · [Mac app guide](docs/APP.md) · [Terminal workbench](#terminal-workbench) · [AI help](#ai-help) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
+[**Download for Mac**](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-arm64.dmg) · [**Download for Windows**](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-Setup-x64.exe) · [Mac app guide](docs/APP.md) · [Terminal workbench](#terminal-workbench) · [AI help](#ai-help) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
 
 ![cmdOmen Mac app: tabs on the left, a zsh pane with command blocks in the centre, Git and live CPU, memory and disk charts on the right](build/screens/after-main.png)
 
@@ -41,7 +41,7 @@ See the [Mac app guide](docs/APP.md) for all shortcuts and settings. To build it
 
 ### Windows
 
-[Download `cmdOmen-Setup-x64.exe`](https://github.com/akash-electron/cmdOmen-Terminal/releases/download/v0.6.0-beta.4-windows/cmdOmen-Setup-x64.exe) and run it. The installer is unsigned, so Windows SmartScreen may require **More info → Run anyway**. The Windows app uses PowerShell (preferring PowerShell 7 when `pwsh.exe` is available); suggestions and paste review are macOS-only for now. Windows shortcuts use **Ctrl+Shift** to avoid sending ordinary Ctrl+letter keys to PowerShell.
+[Download `cmdOmen-Setup-x64.exe`](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-Setup-x64.exe) and run it. The installer is unsigned, so Windows SmartScreen may require **More info → Run anyway**. The Windows app uses PowerShell (preferring PowerShell 7 when `pwsh.exe` is available); suggestions and paste review are macOS-only for now. Windows shortcuts use **Ctrl+Shift** to avoid sending ordinary Ctrl+letter keys to PowerShell.
 
 The Windows build is an early beta for 64-bit Windows 10 and 11. It is built on a Mac and has not been tested on Windows hardware yet. Inserting multi-line AI commands is not supported on Windows yet. Please [report what breaks](https://github.com/akash-electron/cmdOmen-Terminal/issues/new). To build the installer yourself, run `npm ci && npm run dist:win`.
 
