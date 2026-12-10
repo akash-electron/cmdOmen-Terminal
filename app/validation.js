@@ -33,7 +33,7 @@ const schema = {
   },
   terminal: { scrollback: [1000, 100000], copyOnSelect: 'boolean', confirmMultilinePaste: 'boolean', notifyAfterSeconds: [0, 3600] },
   session: { restoreTabs: 'boolean' },
-  general: { quake: 'boolean', quakeShortcut: 'string' },
+  general: { quake: 'boolean', quakeShortcut: 'string', autoUpdate: 'boolean' },
   ai: {
     backend: ['auto', 'opencode-agentrouter', 'opencode', 'claude-code', 'codex', 'gemini', 'custom', 'openai'], cliCommand: 'string', cliModel: 'string', baseURL: 'string', model: 'string',
     api: ['chat', 'responses'], timeoutMs: [1000, 300000],

@@ -42,7 +42,7 @@ function acceleratorTable(platform) {
   };
 }
 
-export function installMenu(dispatch, settings, newWindow) {
+export function installMenu(dispatch, settings, newWindow, checkUpdates = () => {}) {
   const win32 = process.platform === 'win32';
   const keys = acceleratorTable(process.platform);
   // On Windows the renderer handles every shortcut (editing.js windowsShortcut),
@@ -50,8 +50,8 @@ export function installMenu(dispatch, settings, newWindow) {
   const registerAccelerator = !win32;
   const item = (label, accelerator, action) => ({ label, accelerator, registerAccelerator, click: () => dispatch(action) });
   const appMenu = win32
-    ? { label: 'File', submenu: [{ role: 'about' }, { type: 'separator' }, { label: 'Settings…', accelerator: keys.settings, registerAccelerator, click: settings }, { type: 'separator' }, { role: 'quit' }] }
-    : { label: 'cmdOmen', submenu: [{ role: 'about' }, { type: 'separator' }, { label: 'Settings…', accelerator: keys.settings, registerAccelerator, click: settings }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] };
+    ? { label: 'File', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: checkUpdates }, { type: 'separator' }, { label: 'Settings…', accelerator: keys.settings, registerAccelerator, click: settings }, { type: 'separator' }, { role: 'quit' }] }
+    : { label: 'cmdOmen', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: checkUpdates }, { type: 'separator' }, { label: 'Settings…', accelerator: keys.settings, registerAccelerator, click: settings }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] };
   const edit = win32
     ? [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, item('Copy', 'Ctrl+Shift+C', 'copy'), item('Paste', 'Ctrl+Shift+V', 'paste'), { role: 'selectAll' }, { type: 'separator' }, item('Find…', keys.find, 'find'), item('Command Palette…', keys.palette, 'palette'), item('Quick Open…', keys.quickOpen, 'palette')]
     : [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, item('Find…', keys.find, 'find'), item('Command Palette…', keys.palette, 'palette'), item('Quick Open…', keys.quickOpen, 'palette')];

@@ -1,4 +1,4 @@
-import { el, button, icon, showError, keyLabel } from './dom.js';
+import { el, button, icon, showError, keyLabel, toast } from './dom.js';
 import { reducedMotion } from './motion.js';
 
 export function columnWidths({ width = 1380, tabsHidden = false, contextHidden = false, left, right } = {}) {
@@ -30,6 +30,25 @@ export function createTitlebar(app, root, selector) {
   const location = el('span', 'workspace-location', 'Terminal');
   const branch = el('span', 'titlebar-branch');
   const actions = el('div', 'titlebar-actions');
+  // Update pill: Mac opens the new DMG download, Windows restarts into the downloaded installer.
+  const update = button('Update', () => window.omen.updates.install().catch(showError), { glyph: 'arrow', className: 'update-pill' });
+  update.hidden = true;
+  let announced = '';
+  function showUpdate(status) {
+    const state = status?.state;
+    update.hidden = !['available', 'downloading', 'ready'].includes(state);
+    if (update.hidden) return;
+    update.disabled = state === 'downloading';
+    const label = state === 'ready' ? 'Restart to update' : state === 'downloading' ? `Downloading ${status.version}${status.percent ? ` · ${status.percent}%` : ''}` : `Update ${status.version}`;
+    update.lastChild.textContent = label;
+    update.title = state === 'available' ? `cmdOmen ${status.version} is out. Download it, then drag it to Applications.` : state === 'ready' ? `cmdOmen ${status.version} is downloaded. Restart to install it.` : 'Downloading the update in the background';
+    update.setAttribute('aria-label', label);
+    const key = `${state}:${status.version}`;
+    if ((state === 'available' || state === 'ready') && announced !== key) { announced = key; toast(state === 'ready' ? `cmdOmen ${status.version} is ready. Click “Restart to update” in the title bar.` : `cmdOmen ${status.version} is available. Click “Update” in the title bar.`); }
+  }
+  window.omen.updates.status().then(showUpdate).catch(() => {});
+  window.omen.updates.onStatus(showUpdate);
+  actions.append(update);
   actions.append(
     button('Find', () => app.action('find'), { glyph: 'search', className: 'icon-button', title: `Find in terminal  ${keyLabel('find')}` }),
     button('Ask AI', () => app.action('ai'), { glyph: 'spark', className: 'icon-button', title: `Ask AI  ${keyLabel('ai')}` }),

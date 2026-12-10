@@ -50,6 +50,19 @@ export function createSettings(boot) {
       field(form, 'Restore tabs and splits on launch', 'session', 'restoreTabs', { type: 'checkbox' });
       field(form, 'Enable the Quake window', 'general', 'quake', { type: 'checkbox', help: 'A global shortcut opens a drop-down terminal.' });
       field(form, 'Quake shortcut', 'general', 'quakeShortcut', { fallback: 'Control+`', help: 'Electron accelerator, for example Control+` or Control+Shift+Space.' });
+      field(form, 'Check for updates automatically', 'general', 'autoUpdate', { type: 'checkbox', fallback: true, help: window.omen.platform === 'win32' ? 'New versions download in the background and install when you restart.' : 'When a new version is out, the title bar offers the download.' });
+      const updateRow = el('div', 'update-row'); const updateText = el('span', 'muted', `cmdOmen ${boot.version}`);
+      const describe = (status) => {
+        const text = { checking: 'Checking for updates…', current: `cmdOmen ${boot.version} is the latest version.`, available: `cmdOmen ${status.version} is available.`, downloading: `Downloading cmdOmen ${status.version}…${status.percent ? ` ${status.percent}%` : ''}`, ready: `cmdOmen ${status.version} is downloaded. Restart to install it.` }[status.state];
+        updateText.textContent = text || status.message || `cmdOmen ${boot.version}`;
+        install.hidden = !['available', 'ready'].includes(status.state);
+        install.lastChild.textContent = status.state === 'ready' ? 'Restart to update' : 'Download';
+      };
+      const checkNow = button('Check for updates', async () => describe(await window.omen.updates.check()), { glyph: 'search' });
+      const install = button('Download', () => window.omen.updates.install(), { glyph: 'arrow', className: 'primary' }); install.hidden = true;
+      updateRow.append(updateText, checkNow, install); form.append(updateRow);
+      window.omen.updates.status().then(describe).catch(() => {});
+      const offStatus = window.omen.updates.onStatus((status) => { if (updateRow.isConnected) describe(status); else offStatus(); });
     }
     if (name === 'Appearance') {
       field(form, 'Theme', 'appearance', 'theme', { choices: [['system', `System (follow ${window.omen.platform === 'win32' ? 'Windows' : 'macOS'})`], ...Object.entries(themes).map(([key, theme]) => [key, theme.name])] });

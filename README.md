@@ -123,7 +123,7 @@ To install `cmdOmen` for use from any folder, build and install the local packag
 
 ```sh
 npm pack
-npm install -g ./cmdomen-0.5.1.tgz
+npm install -g ./cmdomen-0.6.0.tgz
 ```
 
 Then launch from any folder:
@@ -264,13 +264,31 @@ If your profile removes startup hooks, CmdOmen also tries the zsh line-editor bo
 npm test
 npm run test:pty      # Requires Python 3 and zsh 5.9+
 npm run app           # Start the Mac app from source
-npm run dist          # Build release/cmdOmen-<version>-arm64.dmg
+npm run dist          # Build release/cmdOmen-arm64.dmg
+npm run dist:win      # Build release/cmdOmen-Setup-x64.exe and latest.yml
 npm run icon          # Rebuild build/icon.icns from build/icon-source.jpg
 npm run test:app:smoke  # Drive the Mac app against a local AI fixture
 npm pack              # Package the CLI
 ```
 
-CmdOmen is not published to npm. After `npm pack`, use `npm exec --package ./cmdomen-0.5.1.tgz -- cmdOmen .` to run the archive without a global install.
+CmdOmen is not published to npm. After `npm pack`, use `npm exec --package ./cmdomen-0.6.0.tgz -- cmdOmen .` to run the archive without a global install.
+
+## Updates and releases
+
+From 0.6.0 the app checks GitHub Releases for a new version 15 seconds after launch and then every six hours. You can also use **Check for Updates…** in the app menu or **Settings → General**, where automatic checks can be turned off.
+
+- **Windows:** the new installer downloads in the background. Click **Restart to update** in the title bar, or quit, and it installs.
+- **Mac:** click **Update** in the title bar to download the new DMG, then drag cmdOmen to Applications. Installing in place needs an Apple Developer ID signature, which this free build does not have.
+
+Apps from 0.5.1 and the 0.6.0 betas have no update check, so install 0.6.0 by hand once.
+
+To publish a release, set `version` in `package.json`, commit, then push a matching tag:
+
+```sh
+git tag v0.6.1 && git push origin v0.6.1
+```
+
+The [Release workflow](.github/workflows/release.yml) builds the Mac DMG and the Windows installer and publishes both in one GitHub release. Installed apps pick it up from there. A tag with a hyphen, such as `v0.7.0-beta.1`, becomes a pre-release, and installed apps ignore it.
 
 ## Feedback and license
 

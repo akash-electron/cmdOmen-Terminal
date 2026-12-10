@@ -77,6 +77,12 @@ kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .workspace-location { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .titlebar-actions { display: flex; gap: 4px; flex-shrink: 0; -webkit-app-region: no-drag; }
 .titlebar-actions button { color: var(--muted); }
+.titlebar-actions .update-pill { color: var(--bg); background: var(--accent); border-radius: 999px; padding: 0 10px 0 8px; height: 26px; gap: 5px; font-size: 11px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; animation: chip-enter var(--medium) var(--ease-out); }
+.titlebar-actions .update-pill:hover { filter: brightness(1.08); }
+.titlebar-actions .update-pill:disabled { color: var(--accent); background: var(--surface); filter: none; cursor: default; }
+.titlebar-actions .update-pill[hidden] { display: none; }
+.update-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.update-row > span { flex: 1 1 200px; }
 .pane-area { flex: 1; min-height: 0; display: flex; }
 .split-layout { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .split-layout.vertical { flex-direction: column; }

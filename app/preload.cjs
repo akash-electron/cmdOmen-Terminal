@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('omen', {
   ai: { start: invoke('ai:start'), cancel: invoke('ai:cancel'), onChunk: on('ai:chunk'), models: invoke('ai:models'), detect: invoke('ai:detect'), test: invoke('ai:test'), key: invoke('ai:key') },
   tasks: { detect: invoke('tasks:detect') },
   todos: { list: invoke('todos:list'), add: invoke('todos:add'), edit: invoke('todos:edit'), toggle: invoke('todos:toggle'), remove: invoke('todos:remove'), reorder: invoke('todos:reorder') },
+  updates: { status: invoke('update:status'), check: invoke('update:check'), install: invoke('update:install'), onStatus: on('update:status') },
   settings: { get: invoke('settings:get'), save: invoke('settings:save'), onChange: on('settings:changed') },
   git: { onChange: on('git:changed') },
   stats: { onChange: on('stats:changed') },

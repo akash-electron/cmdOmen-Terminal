@@ -122,6 +122,16 @@ app.whenReady().then(async () => {
   await evaluate('document.querySelector("dialog.palette").close(); window.__omenSmoke.showContext("ai")');
   assert.ok(await evaluate('!document.querySelector(".ai-section").hidden'));
   console.log('PASS: command palette and AI panel');
+  // Update pill: the updater is off in smoke runs, so send its statuses directly.
+  assert.equal(await evaluate('(async()=>(await window.omen.updates.status()).state)()'), 'idle');
+  win.webContents.send('update:status', { state: 'available', version: '9.9.9', url: 'https://github.com/akash-electron/cmdOmen-Terminal/releases/download/v9.9.9/cmdOmen-arm64.dmg', current: '0.6.0' });
+  await until(() => evaluate('(()=>{const b=document.querySelector(".update-pill");return b&&!b.hidden&&b.textContent.includes("Update 9.9.9")})()'), 'update pill');
+  await capture(win, 'update-pill');
+  win.webContents.send('update:status', { state: 'downloading', version: '9.9.9', percent: 42, current: '0.6.0' });
+  await until(() => evaluate('document.querySelector(".update-pill").disabled && document.querySelector(".update-pill").textContent.includes("42%")'), 'update download progress');
+  win.webContents.send('update:status', { state: 'current', current: '0.6.0' });
+  await until(() => evaluate('document.querySelector(".update-pill").hidden'), 'update pill hidden when current');
+  console.log('PASS: update pill shows available, downloading and hides when current');
   assert.ok(await evaluate('(()=>{const input=document.querySelector(".ai-composer textarea");const before=input.getBoundingClientRect().height;input.value="one\\ntwo\\nthree\\nfour\\nfive\\nsix";input.dispatchEvent(new Event("input",{bubbles:true}));const grew=input.getBoundingClientRect().height>before;input.value="";input.dispatchEvent(new Event("input",{bubbles:true}));return grew})()'));
   await capture(win, 'ai-empty');
   await evaluate('document.querySelector(".model-pill").click()');

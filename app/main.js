@@ -16,6 +16,7 @@ import { destructiveCommand } from './renderer/safety.js';
 import { createSampler } from '../lib/metrics.js';
 import { titlebarAction } from './renderer/titlebar.js';
 import { windowsLaunch } from '../lib/ai.js';
+import { createUpdater } from './updater.js';
 
 const exec = promisify(execFile);
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -34,6 +35,7 @@ let quitting = false;
 let confirmedQuit = false;
 let sampler;
 let version;
+let updater;
 
 if (process.env.CMDOMEN_SMOKE_DIR) {
   app.setPath('userData', process.env.CMDOMEN_SMOKE_DIR);
@@ -62,7 +64,7 @@ function publicSettings() {
   const pick = (group, keys) => Object.fromEntries(keys.filter((key) => config[group]?.[key] !== undefined).map((key) => [key, config[group][key]]));
   return {
     ai: pick('ai', ['backend', 'cliCommand', 'cliModel', 'baseURL', 'model', 'api', 'timeoutMs']),
-    general: pick('general', ['quake', 'quakeShortcut']),
+    general: { ...pick('general', ['quake', 'quakeShortcut']), autoUpdate: config.general?.autoUpdate ?? true },
     terminal: pick('terminal', ['scrollback', 'copyOnSelect', 'confirmMultilinePaste', 'notifyAfterSeconds']),
     session: pick('session', ['restoreTabs']),
     appearance: { ...pick('appearance', ['theme', 'fontFamily', 'fontSize', 'lineHeight', 'cursorStyle', 'opacity']), cursorBlink: config.appearance.cursorBlink ?? true, vibrancy: config.appearance.vibrancy ?? true, ligatures: config.appearance.ligatures ?? false },
@@ -175,6 +177,20 @@ function registerHotkey() {
     });
     if (!registered) throw new Error('Shortcut is in use');
   } catch { broadcast('app:action', { type: 'error', message: 'Quake shortcut is unavailable. Choose another shortcut in Settings.' }); }
+}
+
+// Menu "Check for Updates…": answer in a dialog, since no settings window may be open.
+async function updateDialog(status) {
+  const win = focusedTerminal();
+  if (status.state === 'available' || status.state === 'ready') {
+    const ready = status.state === 'ready';
+    const result = await dialog.showMessageBox(win, { type: 'info', message: `cmdOmen ${status.version} is available`, detail: ready ? 'The update is downloaded. Restart cmdOmen to install it.' : 'Download the new version and drag it to Applications.', buttons: ['Later', ready ? 'Restart now' : 'Download'], defaultId: 1, cancelId: 0 });
+    if (result.response === 1 && (!ready || await prepareQuit('Restart to update and stop running commands?'))) await updater.install();
+  } else if (status.state === 'downloading') {
+    await dialog.showMessageBox(win, { type: 'info', message: `Downloading cmdOmen ${status.version}…`, detail: 'You can keep working. cmdOmen will offer a restart when it is ready.' });
+  } else {
+    await dialog.showMessageBox(win, { type: status.state === 'error' ? 'warning' : 'info', message: status.state === 'current' ? `cmdOmen ${version} is the latest version` : status.message || 'Update check failed.' });
+  }
 }
 
 function handle(channel, callback) {
@@ -326,6 +342,13 @@ function installIPC() {
     const result = await dialog.showSaveDialog(win, { defaultPath: 'cmdOmen-block.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });
     if (!result.canceled) await writeFile(result.filePath, Buffer.from(image.slice(22), 'base64'), { mode: 0o600 });
   });
+  handle('update:status', () => updater.status());
+  handle('update:check', () => updater.check());
+  handle('update:install', async () => {
+    const status = updater.status();
+    if (status.state === 'ready' && !(await prepareQuit('Restart to update and stop running commands?'))) return false;
+    return updater.install();
+  });
   handle('settings:get', () => publicSettings());
   handle('settings:save', async (_event, value) => {
     configCore.saveConfig(settingsPatch(value));
@@ -424,13 +447,19 @@ const wrapper = join(app.getPath('userData'), process.platform === 'win32' ? 'om
 await writeFile(wrapper, nodeWrapper(process.execPath, process.platform), { mode: 0o700 });
 const unpackedRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : sourceRoot;
 manager = createPtyManager({ platform: process.platform, pwsh, version, wrapper, shellDir: join(unpackedRoot, 'shell'), cli: join(unpackedRoot, 'bin/cmdomen.js'), context: refreshGit, finished, ready: (value) => { void writeFile(readyLog, `ready ${new Date().toISOString()} pid=${process.pid} pane=${value.id}\n`, { mode: 0o600 }); } });
+updater = createUpdater({
+  platform: process.platform, version, packaged: app.isPackaged && !process.env.CMDOMEN_SMOKE_DIR, broadcast,
+  openExternal: (url) => shell.openExternal(url), autoCheck: () => config.general?.autoUpdate !== false,
+  log: (line) => console.error(line),
+});
 installIPC();
-installMenu(dispatch, openSettings, () => createWindow());
+installMenu(dispatch, openSettings, () => createWindow(), () => { void updater.check().then((status) => updateDialog(status)); });
 nativeTheme.on('updated', () => broadcast('app:theme', nativeTheme.shouldUseDarkColors));
 sampler = createSampler((_line, stats) => broadcast('stats:changed', stats));
 sampler.start();
 await createWindow();
 registerHotkey();
+updater.start();
 }
 
 app.whenReady().then(start).catch((error) => { console.error(`cmdOmen startup: ${error.message}`); app.exit(1); });
@@ -438,21 +467,29 @@ app.whenReady().then(start).catch((error) => { console.error(`cmdOmen startup: $
 app.on('activate', () => { if (!windows.size) void createWindow(); else focusedTerminal()?.show(); });
 process.on('SIGTERM', () => app.quit());
 process.on('SIGINT', () => app.quit());
-app.on('before-quit', async (event) => {
-  if (confirmedQuit) return;
-  event.preventDefault();
-  if (quitting) return;
+// Ask before stopping running commands, then save and close every shell.
+// Returns false when the user keeps the app open.
+async function prepareQuit(message = 'Quit cmdOmen and stop running commands?') {
+  if (confirmedQuit) return true;
+  if (quitting) return false;
   quitting = true;
   const running = [...manager.panes.values()].some((value) => value.running);
   if (running) {
-    const result = await dialog.showMessageBox({ type: 'warning', message: 'Quit cmdOmen and stop running commands?', buttons: ['Keep open', 'Quit'], defaultId: 0, cancelId: 0 });
-    if (result.response !== 1) { quitting = false; return; }
+    const result = await dialog.showMessageBox({ type: 'warning', message, buttons: ['Keep open', 'Quit'], defaultId: 0, cancelId: 0 });
+    if (result.response !== 1) { quitting = false; return false; }
   }
   await saveSessions();
   confirmedQuit = true;
   for (const request of requests.values()) request.controller.abort();
   for (const value of manager.panes.values()) manager.close(value.id);
   sampler.stop();
+  updater?.stop();
   globalShortcut.unregisterAll();
-  app.quit();
+  return true;
+}
+
+app.on('before-quit', async (event) => {
+  if (confirmedQuit) return;
+  event.preventDefault();
+  if (await prepareQuit()) app.quit();
 });
