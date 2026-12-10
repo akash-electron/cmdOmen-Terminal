@@ -9,7 +9,7 @@ import { parseOsc } from '../protocol.js';
 import { terminalTheme } from './themes.js';
 import { attachBlocks } from './blocks.js';
 import { createFind } from './find.js';
-import { el, button, icon, showError, copy, dialogForm, writeClipboard } from './dom.js';
+import { el, button, icon, showError, copy, dialogForm, writeClipboard, keyLabel } from './dom.js';
 import { destructiveCommand } from './safety.js';
 import { terminalKeyHandler, copySelection } from './editing.js';
 import { cellAt, clickToMove } from './click-to-move.js';
@@ -21,8 +21,8 @@ export async function createPane(cwd, app) {
   pane.element = el('section', 'pane'); pane.element.dataset.pane = pane.id; pane.element.setAttribute('aria-label', `Terminal in ${cwd}`);
   const header = el('header', 'pane-header');
   pane.title = el('span', 'pane-path', cwd.replace(app.home, '~'));
-  pane.stateLabel = el('span', 'pane-state', 'Starting zsh');
-  header.append(icon('terminal'), pane.title, pane.stateLabel, button('Block actions', () => pane.blocks.show(), { glyph: 'copy', className: 'icon-button' }), button('Split right', () => app.split('horizontal'), { glyph: 'split', className: 'icon-button', title: 'Split right  ⌘D' }));
+  pane.stateLabel = el('span', 'pane-state', window.omen.platform === 'win32' ? 'Starting PowerShell' : 'Starting zsh');
+  header.append(icon('terminal'), pane.title, pane.stateLabel, button('Block actions', () => pane.blocks.show(), { glyph: 'copy', className: 'icon-button' }), button('Split right', () => app.split('horizontal'), { glyph: 'split', className: 'icon-button', title: `Split right  ${keyLabel('split-right')}` }));
   pane.host = el('div', 'terminal-host');
   pane.terminalHost = el('div', 'terminal'); pane.host.append(pane.terminalHost);
   const footer = el('footer', 'pane-footer'); pane.hint = el('span', 'hint-pill'); pane.hint.hidden = true;
@@ -31,7 +31,7 @@ export async function createPane(cwd, app) {
   pane.shimmer = el('div', 'ai-shimmer', 'Asking AI…'); pane.shimmer.hidden = true;
   pane.element.append(header, pane.host, pane.paste, pane.shimmer, footer);
   const appearance = app.settings.appearance;
-  const term = new Terminal({ allowProposedApi: true, fontFamily: appearance.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: appearance.fontSize, lineHeight: appearance.lineHeight, cursorStyle: appearance.cursorStyle, cursorBlink: appearance.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme), allowTransparency: true, screenReaderMode: true, macOptionIsMeta: true, minimumContrastRatio: 4.5, overviewRulerWidth: 8 });
+  const term = new Terminal({ allowProposedApi: true, fontFamily: appearance.fontFamily || '"SF Mono", Menlo, Monaco, monospace', fontSize: appearance.fontSize, lineHeight: appearance.lineHeight, cursorStyle: appearance.cursorStyle, cursorBlink: appearance.cursorBlink ?? true, scrollback: app.settings.terminal.scrollback, theme: terminalTheme(app.theme), allowTransparency: true, screenReaderMode: true, macOptionIsMeta: window.omen.platform === 'darwin', minimumContrastRatio: 4.5, overviewRulerWidth: 8 });
   pane.term = term;
   term.options.theme = terminalTheme(app.theme, appearance.opacity);
   pane.fitAddon = new FitAddon(); pane.search = new SearchAddon();
@@ -41,17 +41,17 @@ export async function createPane(cwd, app) {
   function linkHover(_event, uri) {
     clearTimeout(hoverTimer); hover.hidden = false; hover.replaceChildren(button('Open link', () => window.omen.app.openLink({ url: uri }), { glyph: 'link' }), el('span', '', uri.slice(0, 100)));
   }
-  term.loadAddon(new WebLinksAddon((event, uri) => { if (event.metaKey) window.omen.app.openLink({ url: uri }).catch(showError); }, { hover: linkHover, leave: () => { hoverTimer = setTimeout(() => { hover.hidden = true; }, 300); } }));
+  term.loadAddon(new WebLinksAddon((event, uri) => { if (window.omen.platform === 'win32' ? event.ctrlKey : event.metaKey) window.omen.app.openLink({ url: uri }).catch(showError); }, { hover: linkHover, leave: () => { hoverTimer = setTimeout(() => { hover.hidden = true; }, 300); } }));
   hover.addEventListener('mouseenter', () => clearTimeout(hoverTimer)); hover.addEventListener('mouseleave', () => { hover.hidden = true; });
   term.registerLinkProvider({ provideLinks(lineNumber, callback) {
     const line = term.buffer.active.getLine(lineNumber - 1)?.translateToString(true) ?? '';
     const links = [];
-    const pattern = /(?:~\/|\/|\.{1,2}\/)?(?:[\w.@-]+\/)*[\w.@-]+\.[a-zA-Z\d]{1,12}(?::\d{1,7})?(?::\d{1,5})?/g;
+    const pattern = /(?:~[\\/]|[A-Za-z]:[\\/]|\\\\[^\\/\s]+[\\/]|\/|\.{1,2}[\\/])?(?:[\w.@-]+[\\/])*[\w.@-]+\.[a-zA-Z\d]{1,12}(?::\d{1,7})?(?::\d{1,5})?/g;
     let match;
     while ((match = pattern.exec(line))) {
       if (line.slice(Math.max(0, match.index - 8), match.index).includes('://')) continue;
       const reference = match[0];
-      links.push({ range: { start: { x: match.index + 1, y: lineNumber }, end: { x: match.index + reference.length, y: lineNumber } }, text: reference, activate: (event) => { if (event.metaKey) window.omen.app.openPath({ id: pane.id, reference }).catch(showError); } });
+      links.push({ range: { start: { x: match.index + 1, y: lineNumber }, end: { x: match.index + reference.length, y: lineNumber } }, text: reference, activate: (event) => { if (window.omen.platform === 'win32' ? event.ctrlKey : event.metaKey) window.omen.app.openPath({ id: pane.id, reference }).catch(showError); } });
     }
     callback(links);
   } });

@@ -8,6 +8,7 @@ const on = (channel) => (callback) => {
 };
 
 contextBridge.exposeInMainWorld('omen', {
+  platform: process.platform,
   pty: {
     create: invoke('pty:create'), start: invoke('pty:start'), write: invoke('pty:write'), insert: invoke('pty:insert'),
     runApproved: invoke('pty:run-approved'),
@@ -22,8 +23,8 @@ contextBridge.exposeInMainWorld('omen', {
   stats: { onChange: on('stats:changed') },
   app: {
     boot: invoke('app:boot'), saveSession: invoke('app:session'), clearSession: invoke('app:clear-session'), clearAI: invoke('app:clear-ai'),
-    openSettings: invoke('app:settings'), openLink: invoke('app:link'), copy: invoke('app:copy'), openPath: invoke('app:path'), saveImage: invoke('app:image'),
-    titlebarDoubleClick: invoke('app:titlebar-double-click'),
+    openSettings: invoke('app:settings'), openLink: invoke('app:link'), copy: invoke('app:copy'), paste: invoke('app:paste'), openPath: invoke('app:path'), saveImage: invoke('app:image'),
+    titlebarDoubleClick: invoke('app:titlebar-double-click'), newWindow: invoke('app:new-window'),
     confirm: invoke('app:confirm'), onAction: on('app:action'), onTheme: on('app:theme'), onClearAI: on('ai:clear'),
   },
 });

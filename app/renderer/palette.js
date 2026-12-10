@@ -36,7 +36,7 @@ export function createPalette(app) {
       { type: 'action', label: 'Move tab up', detail: 'Option+Up in sidebar', run: () => app.workspace.moveTab(app.workspace.activeTab().id, -1) },
       { type: 'action', label: 'Move tab down', detail: 'Option+Down in sidebar', run: () => app.workspace.moveTab(app.workspace.activeTab().id, 1) },
       { type: 'action', label: 'Current block actions', detail: 'Copy, re-run, explain, share PNG', run: () => app.activePane()?.blocks.show() },
-      ...app.workspace.tabs.map((tab) => ({ type: 'tab', label: tab.title || app.workspace.panes.get(tab.layout.id)?.cwd.split('/').at(-1) || 'Terminal tab', detail: 'Switch tab', run: () => app.workspace.selectTab(tab.id) })),
+      ...app.workspace.tabs.map((tab) => ({ type: 'tab', label: tab.title || app.workspace.panes.get(tab.layout.id)?.cwd.split(/[\\/]/).at(-1) || 'Terminal tab', detail: 'Switch tab', run: () => app.workspace.selectTab(tab.id) })),
       ...app.tasks.items.map((task) => ({ type: 'task', label: task.name, detail: task.command, run: () => app.runTask(task) })),
       ...app.recentForProject().map((command) => ({ type: 'recent', label: command, detail: 'Insert recent command', run: () => app.insert(command) })),
       ...Object.entries(themes).map(([id, theme]) => ({ type: 'theme', label: `Theme: ${theme.name}`, run: () => window.omen.settings.save({ appearance: { theme: id } }) })),

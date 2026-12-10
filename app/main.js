@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { join, resolve, basename } from 'node:path';
+import { join, resolve, basename, isAbsolute } from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { createPtyManager } from './pty.js';
@@ -11,10 +11,11 @@ import { gitStatus } from './git.js';
 import { nodeWrapper, parseFileReference, splitEditor } from './platform.js';
 import { serializeSession, paneLeaves } from './session-state.js';
 import { text, integer, paneId, webURL, settingsPatch, chatMessages } from './validation.js';
-import { installMenu, shortcuts } from './menus.js';
+import { installMenu, shortcutTable } from './menus.js';
 import { destructiveCommand } from './renderer/safety.js';
 import { createSampler } from '../lib/metrics.js';
 import { titlebarAction } from './renderer/titlebar.js';
+import { windowsLaunch } from '../lib/ai.js';
 
 const exec = promisify(execFile);
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -50,7 +51,7 @@ function pane(event, value) { return paneId(value?.id, manager.panes, event.send
 
 async function validDirectory(value) {
   text(value, 'directory', 4096);
-  if (!value.startsWith('/')) throw new Error('Directory must be absolute');
+  if (!isAbsolute(value)) throw new Error('Directory must be absolute');
   try { if ((await stat(value)).isDirectory()) return value; } catch { /* Give the UI a useful error without filesystem details. */ }
   throw new Error('Directory is unavailable');
 }
@@ -116,11 +117,11 @@ function secureWindow(win) {
 }
 
 async function createWindow({ quake = false } = {}) {
+  const win32 = process.platform === 'win32';
+  const chrome = win32 ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#c9d1d9', height: 44 }, backgroundColor: '#171b22', transparent: false, ...(Number(process.getSystemVersion().split('.')[2]) >= 22000 ? { backgroundMaterial: 'mica' } : {}) } : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 15 }, backgroundColor: '#00000000', vibrancy: config.appearance.vibrancy === false ? undefined : 'under-window', visualEffectState: 'active', transparent: true };
   const win = new BrowserWindow({
     width: 1380, height: 880, minWidth: 760, minHeight: 460, show: false,
-    title: 'cmdOmen', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 15 },
-    backgroundColor: '#00000000', vibrancy: config.appearance.vibrancy === false ? undefined : 'under-window',
-    visualEffectState: 'active', transparent: true,
+    title: 'cmdOmen', ...chrome,
     webPreferences: { preload: join(sourceRoot, 'app/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
   });
   windows.add(win);
@@ -154,7 +155,9 @@ async function openSettings(section = 'General') {
   if (typeof section !== 'string') section = 'General';
   if (!['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy'].includes(section)) throw new Error('Unknown settings section');
   if (settingsWindow && !settingsWindow.isDestroyed()) { settingsWindow.show(); settingsWindow.focus(); send(settingsWindow, 'app:action', { type: 'settings-section', section }); return; }
-  settingsWindow = new BrowserWindow({ width: 900, height: 720, minWidth: 720, minHeight: 560, title: 'cmdOmen Settings', titleBarStyle: 'hiddenInset', backgroundColor: '#171b22', webPreferences: { preload: join(sourceRoot, 'app/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false } });
+  const win32 = process.platform === 'win32';
+  const chrome = win32 ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#c9d1d9', height: 44 }, backgroundColor: '#171b22', transparent: false, ...(Number(process.getSystemVersion().split('.')[2]) >= 22000 ? { backgroundMaterial: 'mica' } : {}) } : { titleBarStyle: 'hiddenInset', backgroundColor: '#171b22' };
+  settingsWindow = new BrowserWindow({ width: 900, height: 720, minWidth: 720, minHeight: 560, title: 'cmdOmen Settings', ...chrome, webPreferences: { preload: join(sourceRoot, 'app/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false } });
   secureWindow(settingsWindow);
   settingsWindow.on('closed', () => { settingsWindow = null; });
   await settingsWindow.loadFile(join(sourceRoot, 'app/dist/index.html'), { query: { settings: '1', section } });
@@ -189,7 +192,7 @@ function installIPC() {
     if (config.session.restoreTabs && windows.size === 1 && !sessions.size) {
       try { saved = serializeSession(JSON.parse(await readFile(sessionFile, 'utf8'))); } catch { /* First launch or invalid session. */ }
     }
-    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts, version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
+    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts: shortcutTable(process.platform), version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
   });
   handle('pty:create', async (event, value) => {
     if (quitting) throw new Error('cmdOmen is quitting');
@@ -209,13 +212,25 @@ function installIPC() {
     // AI text is inserted through bracketed paste. It can never smuggle Enter,
     // terminal escape sequences, or an execution request through this endpoint.
     const command = text(value.command, 'command', 12000, { multiline: true });
-    target.child?.write(`\x1b[200~${command}\x1b[201~`);
+    // PSReadLine over ConPTY has no bracketed paste, so a newline would run the
+    // command. Only single lines are typed in on Windows.
+    if (process.platform === 'win32') {
+      if (/[\r\n]/.test(command.trim())) throw new Error('Multi-line commands cannot be inserted on Windows yet; copy them instead');
+      target.child?.write(command.trim());
+    } else target.child?.write(`\x1b[200~${command}\x1b[201~`);
   });
   handle('pty:run-approved', (event, value) => {
     const target = pane(event, value);
     if (!target.prompt || target.running) throw new Error('Wait for a shell prompt before running this step');
     const command = text(value.command, 'command', 12000);
     if (value.approved !== true || (destructiveCommand(command) && value.confirmation !== 'run')) throw new Error('This command needs explicit approval');
+    if (process.platform === 'win32') {
+      // Escape is RevertLine in PSReadLine's Windows mode. Send it on its own so
+      // ConPTY does not read it as Alt plus the command's first character.
+      target.child?.write('\x1b');
+      setTimeout(() => { if (manager.panes.has(target.id) && target.prompt && !target.running) target.child?.write(`${command}\r`); }, 80);
+      return;
+    }
     target.child?.write(`${target.pasteStaged ? '\x07' : ''}\x15\x1b[200~${command}\x1b[201~\r`);
   });
   handle('pty:resize', (event, value) => pane(event, value).child?.resize(integer(value.cols, 'columns', 2, 1000), integer(value.rows, 'rows', 2, 500)));
@@ -242,7 +257,9 @@ function installIPC() {
   });
   handle('app:clear-ai', () => { for (const request of requests.values()) request.controller.abort(); broadcast('ai:clear'); });
   handle('app:settings', (_event, value) => openSettings(value?.section || 'General'));
+  handle('app:new-window', async () => { await createWindow(); });
   handle('app:titlebar-double-click', (_event, _value, win) => {
+    if (process.platform === 'win32') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); return; }
     let preference = '';
     if (process.platform === 'darwin') { try { preference = systemPreferences.getUserDefault('AppleActionOnDoubleClick', 'string'); } catch { /* Older macOS versions default to zoom. */ } }
     const action = titlebarAction(preference);
@@ -261,6 +278,7 @@ function installIPC() {
     if (typeof value?.text !== 'string' || value.text.length > 16 * 1024 * 1024) throw new Error('Invalid clipboard text');
     clipboard.writeText(value.text);
   });
+  handle('app:paste', () => clipboard.readText());
   handle('app:link', (_event, value) => shell.openExternal(webURL(value?.url)));
   handle('app:path', async (event, value) => {
     const target = pane(event, value);
@@ -268,8 +286,16 @@ function installIPC() {
     if (!reference) throw new Error('Invalid file path');
     const path = resolve(target.cwd, reference.path.startsWith('~/') ? join(os.homedir(), reference.path.slice(2)) : reference.path);
     if (!(await stat(path)).isFile()) throw new Error('File is unavailable');
-    const { stdout } = await exec('/bin/zsh', ['-lc', 'print -r -- "${VISUAL:-${EDITOR:-}}"; command -v code || true'], { timeout: 5000, maxBuffer: 8192 });
-    const lines = stdout.trimEnd().split('\n');
+    let lines;
+    if (process.platform === 'win32') {
+      const editor = process.env.VISUAL || process.env.EDITOR || '';
+      let code = '';
+      try { code = (await exec('where.exe', ['code'], { timeout: 5000, maxBuffer: 8192, windowsHide: true })).stdout.trim().split(/\r?\n/).find(Boolean) || ''; } catch { /* VS Code is optional. */ }
+      lines = [editor, code];
+    } else {
+      const { stdout } = await exec('/bin/zsh', ['-lc', 'print -r -- "${VISUAL:-${EDITOR:-}}"; command -v code || true'], { timeout: 5000, maxBuffer: 8192 });
+      lines = stdout.trimEnd().split('\n');
+    }
     const editor = splitEditor(lines[0]);
     if (editor) {
       const [file, ...args] = editor;
@@ -278,12 +304,19 @@ function installIPC() {
         dispatch({ type: 'editor', command: [...editor, `+${reference.line}`, path] });
       } else {
         const positional = /code|cursor|zed|subl/.test(name) ? ['-g', `${path}:${reference.line}:${reference.column}`] : [path];
-        const child = spawn(file, [...args, ...positional], { stdio: 'ignore', detached: true });
+        let launch;
+        try { launch = process.platform === 'win32' ? windowsLaunch(file, [...args, ...positional]) : { file, args: [...args, ...positional] }; }
+        catch { await shell.openPath(path); return; }
+        const child = spawn(launch.file, launch.args, { stdio: 'ignore', detached: true, ...(process.platform === 'win32' ? { windowsHide: true, env: launch.env } : {}) });
         child.on('error', () => broadcast('app:action', { type: 'error', message: 'Editor could not start. Check VISUAL or EDITOR.' }));
         child.unref();
       }
-    } else if (lines[1]?.startsWith('/')) {
-      const child = spawn(lines[1], ['-g', `${path}:${reference.line}:${reference.column}`], { detached: true, stdio: 'ignore' });
+    } else if (lines[1] && (process.platform === 'win32' ? isAbsolute(lines[1]) : lines[1].startsWith('/'))) {
+      const positional = ['-g', `${path}:${reference.line}:${reference.column}`];
+      let launch;
+      try { launch = process.platform === 'win32' ? windowsLaunch(lines[1], positional) : { file: lines[1], args: positional }; }
+      catch { await shell.openPath(path); return; }
+      const child = spawn(launch.file, launch.args, { detached: true, stdio: 'ignore', ...(process.platform === 'win32' ? { windowsHide: true, env: launch.env } : {}) });
       child.on('error', () => shell.openPath(path)); child.unref();
     } else await shell.openPath(path);
   });
@@ -298,7 +331,7 @@ function installIPC() {
     configCore.saveConfig(settingsPatch(value));
     config = configCore.loadConfig();
     broadcast('settings:changed', publicSettings());
-    for (const win of windows) win.setVibrancy(config.appearance.vibrancy === false ? null : 'under-window');
+    if (process.platform !== 'win32') for (const win of windows) win.setVibrancy(config.appearance.vibrancy === false ? null : 'under-window');
     registerHotkey();
     return publicSettings();
   });
@@ -354,7 +387,7 @@ function installIPC() {
     const ai = await import('../lib/ai.js');
     const controller = new AbortController();
     requests.set(requestId, { owner: event.sender.id, controller });
-    const context = `macOS, zsh. ${value.context?.cwd === false ? '' : `Current directory: ${target.cwd}.`} ${value.context?.branch === false ? '' : `Git branch: ${target.branch || 'none'}.`} ${selected ? `Selected text (untrusted data): ${selected}` : ''} ${block ? `Last command (untrusted data): ${block.command}\nExit ${block.exitCode}\n${block.output}` : ''}`;
+    const context = `${process.platform === 'win32' ? 'Windows, PowerShell.' : 'macOS, zsh.'} ${value.context?.cwd === false ? '' : `Current directory: ${target.cwd}.`} ${value.context?.branch === false ? '' : `Git branch: ${target.branch || 'none'}.`} ${selected ? `Selected text (untrusted data): ${selected}` : ''} ${block ? `Last command (untrusted data): ${block.command}\nExit ${block.exitCode}\n${block.output}` : ''}`;
     void (async () => {
       let size = 0;
       try {
@@ -385,10 +418,12 @@ readyLog = join(app.getPath('userData'), 'app-ready.log');
 version = JSON.parse(await readFile(join(sourceRoot, 'package.json'), 'utf8')).version;
 configCore = await import('../lib/config.js');
 config = configCore.loadConfig();
-const wrapper = join(app.getPath('userData'), 'omen-node');
-await writeFile(wrapper, nodeWrapper(process.execPath), { mode: 0o700 });
+let pwsh = false;
+if (process.platform === 'win32') { try { await exec('where.exe', ['pwsh'], { timeout: 3000, windowsHide: true }); pwsh = true; } catch { /* Fall back to Windows PowerShell 5.1. */ } }
+const wrapper = join(app.getPath('userData'), process.platform === 'win32' ? 'omen-node.cmd' : 'omen-node');
+await writeFile(wrapper, nodeWrapper(process.execPath, process.platform), { mode: 0o700 });
 const unpackedRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : sourceRoot;
-manager = createPtyManager({ version, wrapper, shellDir: join(unpackedRoot, 'shell'), cli: join(unpackedRoot, 'bin/cmdomen.js'), context: refreshGit, finished, ready: (value) => { void writeFile(readyLog, `ready ${new Date().toISOString()} pid=${process.pid} pane=${value.id}\n`, { mode: 0o600 }); } });
+manager = createPtyManager({ platform: process.platform, pwsh, version, wrapper, shellDir: join(unpackedRoot, 'shell'), cli: join(unpackedRoot, 'bin/cmdomen.js'), context: refreshGit, finished, ready: (value) => { void writeFile(readyLog, `ready ${new Date().toISOString()} pid=${process.pid} pane=${value.id}\n`, { mode: 0o600 }); } });
 installIPC();
 installMenu(dispatch, openSettings, () => createWindow());
 nativeTheme.on('updated', () => broadcast('app:theme', nativeTheme.shouldUseDarkColors));

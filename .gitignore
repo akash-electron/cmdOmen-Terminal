@@ -6,6 +6,7 @@
 __pycache__/
 /release/
 /release-next/
+/release-win/
 /app/dist/
 /build/*.iconset/
 

@@ -1,5 +1,18 @@
 import { closeDialog } from './motion.js';
 
+const labels = {
+  'new-tab': ['⌘T', 'Ctrl+Shift+T'], 'new-window': ['⌘N', 'Ctrl+Shift+N'], close: ['⌘W', 'Ctrl+Shift+W'], 'split-right': ['⌘D', 'Ctrl+Shift+D'], 'split-down': ['⌘⇧D', 'Ctrl+Shift+E'],
+  'focus-pane': ['⌘⌥Arrow', 'Alt+Arrow'], 'zoom-pane': ['⌘⇧Enter', 'Ctrl+Shift+Enter'], find: ['⌘F', 'Ctrl+Shift+F'], ai: ['⌘I', 'Ctrl+Shift+I'],
+  'toggle-tabs': ['⌘B', 'Ctrl+Shift+B'], 'toggle-context': ['⌘⇧B', 'Ctrl+Alt+B'], palette: ['⌘K / ⌘P', 'Ctrl+Shift+P / Ctrl+Shift+K'], 'previous-block': ['⌘↑', 'Ctrl+Shift+↑'],
+  'next-block': ['⌘↓', 'Ctrl+Shift+↓'], 'select-block': ['⌘⇧A', 'Ctrl+Shift+A'], 'clear-output': ['⌘L', 'Ctrl+Shift+L'], 'font-up': ['⌘=', 'Ctrl+='], 'font-down': ['⌘-', 'Ctrl+-'],
+  'font-reset': ['⌘0', 'Ctrl+0'], settings: ['⌘,', 'Ctrl+,'], copy: ['⌘C', 'Ctrl+Shift+C'], paste: ['⌘V', 'Ctrl+Shift+V'], 'previous-tab': ['⌘⇧[', 'Ctrl+Shift+Tab'], 'next-tab': ['⌘⇧]', 'Ctrl+Tab'],
+};
+
+export function keyLabel(action) {
+  const value = labels[action] || (typeof action === 'string' && /^tab-[1-9]$/.test(action) ? [`⌘${action.slice(4)}`, `Ctrl+Alt+${action.slice(4)}`] : [action, action]);
+  return value[(typeof window === 'object' && window.omen?.platform === 'win32') ? 1 : 0];
+}
+
 const paths = {
   omen: 'M12 2 22 12 12 22 2 12Z M12 8 16 12 12 16 8 12Z',
   plus: 'M12 5v14M5 12h14', close: 'm6 6 12 12M18 6 6 18', terminal: 'm5 6 5 6-5 6M13 18h6',

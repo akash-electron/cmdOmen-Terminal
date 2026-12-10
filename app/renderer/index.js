@@ -10,11 +10,13 @@ import { getTheme, applyTheme } from './themes.js';
 import { el, showError, dialogForm } from './dom.js';
 import { destructiveCommand } from './safety.js';
 import { shellQuote } from '../platform.js';
+import { windowsShortcut } from './editing.js';
 import { createTitlebar } from './titlebar.js';
 import { setVisible } from './motion.js';
 
 async function boot() {
   const initial = await window.omen.app.boot();
+  document.documentElement.classList.add(window.omen.platform === 'win32' ? 'platform-win32' : 'platform-darwin');
   if (new URLSearchParams(location.search).has('settings')) { createSettings(initial); return; }
   const root = document.querySelector('#app'); root.className = 'terminal-app';
   const app = {
@@ -68,8 +70,9 @@ async function boot() {
       const pane = app.activePane();
       if (action === 'focus-pane') return app.workspace.focusPane(value.id);
       if (action === 'error') return showError(value.message);
-      if (action === 'editor') { const target = await app.workspace.split('horizontal'); const command = value.command.map(shellQuote).join(' '); const timer = setInterval(() => { if (target.prompt) { clearInterval(timer); window.omen.pty.runApproved({ id: target.id, command, approved: true }).catch(showError); } }, 100); return; }
+      if (action === 'editor') { const target = await app.workspace.split('horizontal'); const command = value.command.map((part) => shellQuote(part, window.omen.platform)).join(' '); const timer = setInterval(() => { if (target.prompt) { clearInterval(timer); window.omen.pty.runApproved({ id: target.id, command, approved: true }).catch(showError); } }, 100); return; }
       if (action === 'new-tab') return app.workspace.newTab();
+      if (action === 'new-window') return window.omen.app.newWindow();
       if (action === 'close') return app.workspace.closePane();
       if (action === 'split-right' || action === 'split-down') return app.workspace.split(action === 'split-right' ? 'horizontal' : 'vertical');
       if (action.startsWith('focus-')) return app.workspace.focusDirection(action.slice(6));
@@ -85,6 +88,11 @@ async function boot() {
       if (action === 'select-block') return pane?.blocks.select();
       if (action === 'clear-output') return window.omen.pty.write({ id: pane.id, data: '\x0c' });
       if (action === 'settings' || action === 'shortcuts') return window.omen.app.openSettings({ section: action === 'shortcuts' ? 'Shortcuts' : 'General' });
+      if (action === 'copy') { const selected = pane?.term.getSelection(); if (selected) return window.omen.app.copy({ text: selected }).then(() => pane.term.clearSelection()); }
+      if (action === 'paste') {
+        pane?.term.focus();
+        return window.omen.app.paste().then((value) => pane?.term.paste?.(value));
+      }
       if (action.startsWith('font-')) { const fontSize = action === 'font-reset' ? 13 : Math.max(9, Math.min(32, app.settings.appearance.fontSize + (action === 'font-up' ? 1 : -1))); return window.omen.settings.save({ appearance: { fontSize } }); }
     },
   };
@@ -120,9 +128,13 @@ async function boot() {
   window.omen.app.onTheme((dark) => { app.dark = dark; applyTheme(app.theme, app.settings.appearance.opacity); for (const pane of app.workspace.panes.values()) pane.applySettings(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) app.activePane()?.term.focus();
-    // Native menu accelerators handle the main shortcuts. These supplementary
-    // keys reach xterm only when the menu has no matching accelerator.
+    // Native menu accelerators handle the main shortcuts on macOS. On Windows the
+    // menu does not register them (see menus.js), so this is their only handler.
     if (event.metaKey && event.key === '+') { event.preventDefault(); app.action('font-up').catch(showError); }
+    const action = window.omen.platform === 'win32' ? windowsShortcut(event) : null;
+    if (action && !(['copy', 'paste'].includes(action) && event.target.closest?.('input, textarea:not(.xterm-helper-textarea)'))) {
+      event.preventDefault(); event.stopPropagation(); app.action(action).catch(showError);
+    }
   });
   window.addEventListener('error', (event) => showError(event.message));
   window.addEventListener('unhandledrejection', (event) => { event.preventDefault(); showError(event.reason); });

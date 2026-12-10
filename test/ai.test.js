@@ -10,7 +10,7 @@ const root = mkdtempSync(join(tmpdir(), 'cmdomen-ai-'));
 process.env.XDG_CONFIG_HOME = root;
 process.env.CMDOMEN_AI_KEY = 'fixture-secret';
 const { saveConfig } = await import('../lib/config.js');
-const { complete, stream, explainError, suggestCommand, listModels, testConnection, parseCommand, getApiKey, setApiKey, cliEventText, sseText, claudeEventText, codexEventText, cliCommand, CLI_BACKENDS, AI_BACKENDS, AUTO_ORDER, effectiveAI } = await import('../lib/ai.js');
+const { complete, stream, explainError, suggestCommand, listModels, testConnection, parseCommand, getApiKey, setApiKey, cliEventText, sseText, claudeEventText, codexEventText, cliCommand, CLI_BACKENDS, AI_BACKENDS, AUTO_ORDER, effectiveAI, parseWindowsShim, windowsLaunch } = await import('../lib/ai.js');
 after(() => rmSync(root, { recursive: true, force: true }));
 
 test('command parsing strips fences, falls back to the first line and rejects multiline/control commands', () => {
@@ -36,6 +36,15 @@ test('CLI presets parse Claude Code and Codex events and replace stale default c
   assert.deepEqual(CLI_BACKENDS['claude-code'].args('haiku', 'p').slice(-4), ['--model', 'haiku', '--', 'p']);
   assert.equal(CLI_BACKENDS.codex.args('', 'p').includes('read-only'), true);
   assert.ok(CLI_BACKENDS['claude-code'].models.includes('opus'));
+});
+
+test('Windows npm cmd shims resolve to the bundled Node interpreter without shell parsing', () => {
+  const shim = `@SETLOCAL\nIF EXIST "%~dp0\\node.exe" (\n  "%~dp0\\node.exe" "%~dp0\\node_modules\\fixture\\bin\\cli.js" %*\n) ELSE (\n  SET "_prog=node"\n  "%_prog%" "%~dp0\\node_modules\\fixture\\bin\\cli.js" %*\n)`;
+  const parsed = parseWindowsShim(shim, 'C:\\Users\\Akash\\AppData\\Roaming\\npm\\fixture.cmd');
+  assert.deepEqual(parsed, { interpreter: 'node', target: 'C:\\Users\\Akash\\AppData\\Roaming\\npm\\node_modules\\fixture\\bin\\cli.js' });
+  const launch = windowsLaunch('C:\\Users\\Akash\\AppData\\Roaming\\npm\\fixture.cmd', ['--prompt', 'line\nwith text'], { text: shim, env: { PATH: 'x' }, platform: 'win32' });
+  assert.equal(launch.file, process.execPath); assert.deepEqual(launch.args, [parsed.target, '--prompt', 'line\nwith text']); assert.equal(launch.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.throws(() => windowsLaunch('C:\\fixture.cmd', [], { text: '@echo off', env: {}, platform: 'win32' }), /not supported/);
 });
 
 test('auto backend resolves to an installed CLI or the configured API, and explicit backends pass through', async () => {

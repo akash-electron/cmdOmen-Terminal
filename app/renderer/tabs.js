@@ -1,4 +1,4 @@
-import { el, button, dialogForm, showError } from './dom.js';
+import { el, button, dialogForm, showError, keyLabel } from './dom.js';
 import { paneLeaves, splitPane, removePane } from '../session-state.js';
 import { createPane } from './panes.js';
 import { reorderWithMotion, collapseRow } from './motion.js';
@@ -6,11 +6,11 @@ import { reorderWithMotion, collapseRow } from './motion.js';
 export function createWorkspace(app, root) {
   const tabs = []; const panes = new Map();
   const sidebar = el('aside', 'tab-sidebar'); sidebar.setAttribute('aria-label', 'Terminal tabs');
-  const bar = el('div', 'sidebar-heading'); bar.append(el('span', '', 'Workspace'), el('kbd', '', '⌘T new tab'));
+  const bar = el('div', 'sidebar-heading'); bar.append(el('span', '', 'Workspace'), el('kbd', '', `${keyLabel('new-tab')} new tab`));
   const list = el('div', 'tab-list'); list.setAttribute('role', 'tablist'); list.setAttribute('aria-orientation', 'vertical');
   const indicator = el('span', 'tab-indicator'); indicator.setAttribute('aria-hidden', 'true'); list.append(indicator);
   const tabRows = new Map();
-  const bottom = el('div', 'sidebar-bottom'); bottom.append(button('Command palette', () => app.palette.open(), { glyph: 'search', title: 'Command palette  ⌘K' }), button('Settings', () => window.omen.app.openSettings(), { glyph: 'settings', title: 'Settings  ⌘,' }));
+  const bottom = el('div', 'sidebar-bottom'); bottom.append(button('Command palette', () => app.palette.open(), { glyph: 'search', title: `Command palette  ${keyLabel('palette')}` }), button('Settings', () => window.omen.app.openSettings(), { glyph: 'settings', title: `Settings  ${keyLabel('settings')}` }));
   sidebar.append(bar, list, bottom);
   const center = el('main', 'workspace'); center.id = 'workspace';
   const area = el('div', 'pane-area'); center.append(area);
@@ -31,7 +31,7 @@ export function createWorkspace(app, root) {
       const leaf = paneLeaves(tab.layout).map((value) => panes.get(value.id)).find(Boolean);
       const running = paneLeaves(tab.layout).some((node) => panes.get(node.id)?.running);
       const status = running ? 'Running' : tab.attention === 'error' || leaf?.exitCode ? 'Failed' : 'Ready';
-      const title = tab.title || leaf?.cwd.split('/').filter(Boolean).at(-1) || 'Home';
+      const title = tab.title || leaf?.cwd.split(/[\\/]/).filter(Boolean).at(-1) || 'Home';
       let row = tabRows.get(tab.id);
       if (!row) {
         row = el('div', 'tab-row'); row.draggable = true; row.dataset.tab = tab.id; tabRows.set(tab.id, row);
@@ -43,7 +43,7 @@ export function createWorkspace(app, root) {
           else if (['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); cycle(event.key === 'ArrowUp' ? -1 : 1); list.querySelector('[aria-selected="true"]')?.focus(); }
           else if (event.key === 'F2') renameTab(tab);
         });
-        row.append(select, button('Close tab', () => closeTab(tab), { glyph: 'close', className: 'icon-button tab-close', title: 'Close tab  ⌘W' }));
+        row.append(select, button('Close tab', () => closeTab(tab), { glyph: 'close', className: 'icon-button tab-close', title: `Close tab  ${keyLabel('close')}` }));
         row.addEventListener('dragstart', (event) => { event.dataTransfer.setData('application/cmdomen-tab', tab.id); event.dataTransfer.effectAllowed = 'move'; row.classList.add('dragging'); });
         row.addEventListener('dragend', () => row.classList.remove('dragging'));
         row.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('application/cmdomen-tab')) event.preventDefault(); });
@@ -54,7 +54,7 @@ export function createWorkspace(app, root) {
       select.setAttribute('role', 'tab'); select.setAttribute('aria-selected', String(tab.id === active)); select.tabIndex = tab.id === active ? 0 : -1;
       const dot = row.querySelector('.status-dot'); dot.className = `status-dot ${running ? 'running' : status === 'Failed' ? 'error' : 'ready'}`; dot.setAttribute('aria-hidden', 'true');
       row.querySelector('.tab-name').textContent = title;
-      row.querySelector('.tab-meta').textContent = `${leaf?.branch ? `⑂ ${leaf.branch}` : 'zsh'} · ${status}${index < 9 ? `    ⌘${index + 1}` : ''}`;
+      row.querySelector('.tab-meta').textContent = `${leaf?.branch ? `⑂ ${leaf.branch}` : window.omen.platform === 'win32' ? 'PowerShell' : 'zsh'} · ${status}${index < 9 ? `    ${keyLabel(`tab-${index + 1}`)}` : ''}`;
       const current = list.querySelectorAll('.tab-row')[index]; if (current !== row) list.insertBefore(row, current || null);
     }), '.tab-row');
     const selected = tabRows.get(active); indicator.hidden = !selected?.isConnected;

@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseOsc, createOscScanner } from '../app/protocol.js';
 import { shellEnvironment } from '../app/platform.js';
-import { editingSequence, terminalKeyHandler, copySelection } from '../app/renderer/editing.js';
+import { editingSequence, terminalKeyHandler, copySelection, windowsShortcut } from '../app/renderer/editing.js';
+import { keyLabel } from '../app/renderer/dom.js';
+import { shortcutTable } from '../app/menus.js';
 import { cellAt, clickToMove } from '../app/renderer/click-to-move.js';
 
 const keys = [
@@ -44,6 +46,37 @@ test('app copy, paste and native menu keys stay separate from shell editing', as
   await copySelection({ hasSelection: () => false }, true, () => assert.fail('empty selection'));
   assert.deepEqual(copied, ['selected output', 'selected output']);
   assert.deepEqual(writes, [], 'selecting or copying text never reads the clipboard or writes to the PTY');
+});
+
+test('Windows shortcut labels and terminal key decisions preserve shell Ctrl keys', () => {
+  const previous = globalThis.window;
+  globalThis.window = { omen: { platform: 'win32' } };
+  try {
+    assert.equal(keyLabel('new-tab'), 'Ctrl+Shift+T');
+    assert.equal(keyLabel('toggle-context'), 'Ctrl+Alt+B');
+    assert.ok(shortcutTable('win32').some(([label, shortcut]) => label === 'New tab' && shortcut === 'Ctrl+Shift+T'));
+    assert.ok(shortcutTable('darwin').some(([label, shortcut]) => label === 'New tab' && shortcut === 'Cmd+T'));
+    const writes = [], copied = [];
+    const make = (selection) => terminalKeyHandler({ prompt: true, term: { buffer: { active: { type: 'normal' } }, hasSelection: () => selection, getSelection: () => 'selected', clearSelection: () => {} } }, { platform: 'win32', write: (value) => writes.push(value), copy: (value) => copied.push(value) });
+    assert.equal(make(false)({ type: 'keydown', key: 't', ctrlKey: true, shiftKey: true }), false);
+    assert.equal(make(false)({ type: 'keydown', key: 'c', ctrlKey: true }), true);
+    assert.equal(make(true)({ type: 'keydown', key: 'c', ctrlKey: true }), false);
+    assert.equal(make(false)({ type: 'keydown', key: 'v', ctrlKey: true }), false);
+    assert.equal(editingSequence({ type: 'keydown', key: 'Backspace', ctrlKey: true }, true, 'win32'), '\x17');
+    assert.deepEqual(writes, []); assert.deepEqual(copied, ['selected']);
+  } finally { if (previous === undefined) delete globalThis.window; else globalThis.window = previous; }
+});
+
+test('Windows shortcuts map Ctrl+Shift keys and leave AltGr characters and plain Ctrl keys to the shell', () => {
+  const key = (value, mods = {}) => windowsShortcut({ type: 'keydown', key: value, ...mods });
+  assert.equal(key('T', { ctrlKey: true, shiftKey: true }), 'new-tab');
+  assert.equal(key('Tab', { ctrlKey: true, shiftKey: true }), 'previous-tab');
+  assert.equal(key('Tab', { ctrlKey: true }), 'next-tab');
+  assert.equal(key('3', { ctrlKey: true, altKey: true }), 'tab-3');
+  assert.equal(key('ArrowLeft', { altKey: true }), 'focus-left');
+  assert.equal(key('{', { ctrlKey: true, altKey: true }), null, 'AltGr+7 on a German keyboard types {');
+  assert.equal(key('@', { ctrlKey: true, altKey: true }), null);
+  for (const letter of ['c', 'd', 'l', 'r', 'w']) assert.equal(key(letter, { ctrlKey: true }), null);
 });
 
 test('app click cell math uses viewport scroll, fractional cell size and zero-based columns', () => {

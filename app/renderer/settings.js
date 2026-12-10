@@ -43,7 +43,7 @@ export function createSettings(boot) {
     body.replaceChildren(el('h2', '', name));
     const form = el('form', 'settings-form');
     const description = {
-      General: 'Make the workspace feel like home.', Appearance: 'A calm canvas for the work in front of you.', Terminal: 'The small details of a good shell.', AI: 'Your assistant, with your own provider.', Shortcuts: 'Keep your hands on the keyboard.', Privacy: 'Choose what this Mac remembers.',
+      General: 'Make the workspace feel like home.', Appearance: 'A calm canvas for the work in front of you.', Terminal: 'The small details of a good shell.', AI: 'Your assistant, with your own provider.', Shortcuts: 'Keep your hands on the keyboard.', Privacy: window.omen.platform === 'win32' ? 'Choose what cmdOmen remembers on Windows.' : 'Choose what this Mac remembers.',
     };
     body.append(el('p', 'settings-description muted', description[name]), form);
     if (name === 'General') {
@@ -52,7 +52,7 @@ export function createSettings(boot) {
       field(form, 'Quake shortcut', 'general', 'quakeShortcut', { fallback: 'Control+`', help: 'Electron accelerator, for example Control+` or Control+Shift+Space.' });
     }
     if (name === 'Appearance') {
-      field(form, 'Theme', 'appearance', 'theme', { choices: [['system', 'System (follow macOS)'], ...Object.entries(themes).map(([key, theme]) => [key, theme.name])] });
+      field(form, 'Theme', 'appearance', 'theme', { choices: [['system', `System (follow ${window.omen.platform === 'win32' ? 'Windows' : 'macOS'})`], ...Object.entries(themes).map(([key, theme]) => [key, theme.name])] });
       const swatches = el('div', 'theme-swatches');
       for (const [id, theme] of Object.entries(themes)) {
         const swatch = button(theme.name, async () => { config = await window.omen.settings.save({ appearance: { theme: id } }); render('Appearance'); }); swatch.style.background = theme.bg; swatch.style.color = theme.text; swatch.style.borderColor = theme.accent; swatches.append(swatch);
@@ -66,7 +66,7 @@ export function createSettings(boot) {
       field(form, 'Cursor style', 'appearance', 'cursorStyle', { choices: [['bar', 'Bar'], ['block', 'Block'], ['underline', 'Underline']] });
       field(form, 'Blink cursor', 'appearance', 'cursorBlink', { type: 'checkbox', fallback: true });
       field(form, 'Background opacity', 'appearance', 'opacity', { type: 'number', min: 0.5, max: 1, step: '0.05' });
-      field(form, 'Translucent sidebars', 'appearance', 'vibrancy', { type: 'checkbox', fallback: true });
+      if (window.omen.platform !== 'win32') field(form, 'Translucent sidebars', 'appearance', 'vibrancy', { type: 'checkbox', fallback: true });
     }
     if (name === 'Terminal') {
       field(form, 'Scrollback lines', 'terminal', 'scrollback', { type: 'number', min: 1000, max: 100000 });
@@ -99,10 +99,10 @@ export function createSettings(boot) {
       api.append(button('Fetch models', async () => { await save(form); const values = await window.omen.ai.models({ refresh: true }); models.replaceChildren(...values.map((value) => { const node = el('option'); node.value = value; return node; })); status.textContent = values.length ? `${values.length} models available` : 'This backend does not list models.'; }));
       field(api, 'API format', 'ai', 'api', { choices: [['chat', 'Chat completions'], ['responses', 'Responses API']] });
       const keyLabel = el('label', 'field'); keyLabel.append(el('span', '', 'API key'));
-      const key = el('input'); key.type = 'password'; key.autocomplete = 'new-password'; key.placeholder = 'Saved in macOS Keychain'; keyLabel.append(key);
+      const key = el('input'); key.type = 'password'; key.autocomplete = 'new-password'; key.placeholder = window.omen.platform === 'win32' ? 'Set CMDOMEN_AI_KEY in your environment' : 'Saved in macOS Keychain'; keyLabel.append(key);
       const keyStatus = el('small', 'muted', 'No key saved'); keyLabel.append(keyStatus);
       window.omen.ai.key().then((mask) => { keyStatus.textContent = mask || 'No key saved'; }).catch((error) => { keyStatus.textContent = error.message; });
-      api.append(keyLabel, button('Save API key', async () => { const mask = await window.omen.ai.key({ key: key.value }); key.value = ''; keyStatus.textContent = mask; toast('API key saved in Keychain'); }));
+      api.append(keyLabel, button('Save API key', async () => { const mask = await window.omen.ai.key({ key: key.value }); key.value = ''; keyStatus.textContent = mask; toast(window.omen.platform === 'win32' ? 'Set CMDOMEN_AI_KEY in your environment' : 'API key saved in Keychain'); }));
       form.append(cli, api);
       const defaults = new Set(Object.values(presets).map((item) => item[0]).filter(Boolean));
       function backendChanged(event) {
@@ -126,10 +126,10 @@ export function createSettings(boot) {
     if (name === 'Shortcuts') {
       const table = el('table', 'shortcuts-table');
       for (const [label, shortcut] of boot.shortcuts) { const row = el('tr'); const key = el('td'); key.append(el('kbd', '', shortcut)); row.append(el('td', '', label), key); table.append(row); }
-      form.append(table, el('p', 'muted', 'Also: Alt+/ cycles shell suggestions. Ctrl+G discards a staged paste. Option+Up/Down reorders a focused tab or to-do.'));
+      form.append(table, el('p', 'muted', window.omen.platform === 'win32' ? 'PowerShell suggestions and paste review are not implemented on Windows yet.' : 'Also: Alt+/ cycles shell suggestions. Ctrl+G discards a staged paste. Option+Up/Down reorders a focused tab or to-do.'));
     }
     if (name === 'Privacy') {
-      form.append(el('p', 'muted', 'Session restore keeps folder paths, tab names, and split layout on this Mac. Command output and AI conversations stay in memory. API keys are stored in macOS Keychain.'));
+      form.append(el('p', 'muted', window.omen.platform === 'win32' ? 'Session restore keeps folder paths, tab names, and split layout on Windows. Command output and AI conversations stay in memory. Set CMDOMEN_AI_KEY in your environment for API access.' : 'Session restore keeps folder paths, tab names, and split layout on this Mac. Command output and AI conversations stay in memory. API keys are stored in macOS Keychain.'));
       form.append(button('Clear saved session', async () => { if (await window.omen.app.confirm({ message: 'Clear the saved workspace layout?' })) { await window.omen.app.clearSession(); status.textContent = 'Saved session cleared'; } }));
       form.append(button('Clear AI history', async () => { await window.omen.app.clearAI(); status.textContent = 'AI history cleared'; }));
     }

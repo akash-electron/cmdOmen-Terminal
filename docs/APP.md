@@ -56,35 +56,36 @@ Background completions update the Dock badge. Commands longer than the configure
 
 ## Shortcuts
 
-| Action | Shortcut |
-| --- | --- |
-| New tab / close pane first, then tab | Cmd+T / Cmd+W |
-| Jump to tab 1–9 | Cmd+1…9 |
-| Previous / next tab | Cmd+Shift+[ / Cmd+Shift+] |
-| Split right / down | Cmd+D / Cmd+Shift+D |
-| Focus an adjacent pane | Cmd+Option+Arrow |
-| Zoom current pane | Cmd+Shift+Enter |
-| Toggle tab sidebar | Cmd+B |
-| Toggle context sidebar | Cmd+Shift+B |
-| Find | Cmd+F |
-| Next / previous search result | Enter / Shift+Enter |
-| Command palette | Cmd+K or Cmd+P |
-| AI panel | Cmd+I |
-| Previous / next command block | Cmd+Up / Cmd+Down |
-| Select current block output | Cmd+Shift+A |
-| Clear terminal output | Cmd+L or Ctrl+L |
-| Increase / decrease / reset font | Cmd+= / Cmd+- / Cmd+0 |
-| Settings | Cmd+, |
-| Cycle shell suggestions | Alt+/ |
-| Review / discard staged paste | Enter / Ctrl+G |
-| Remove staged paste placeholder | Backspace |
-| Start / end of input | Cmd+Left / Cmd+Right |
-| Previous / next word | Option+Left / Option+Right |
-| Delete before / after cursor | Cmd+Backspace / Cmd+Delete |
-| New input line | Shift+Enter |
-| Send AI message | Cmd+Enter |
-| Reorder a focused tab or to-do | Option+Up / Option+Down |
-| Optional Quake window | Ctrl+` (enable in General) |
+| Action | macOS | Windows |
+| --- | --- | --- |
+| New tab / close pane first, then tab | Cmd+T / Cmd+W | Ctrl+Shift+T / Ctrl+Shift+W |
+| New window | Cmd+N | Ctrl+Shift+N |
+| Jump to tab 1–9 | Cmd+1…9 | Ctrl+Alt+1…9 |
+| Previous / next tab | Cmd+Shift+[ / Cmd+Shift+] | Ctrl+Shift+Tab / Ctrl+Tab |
+| Split right / down | Cmd+D / Cmd+Shift+D | Ctrl+Shift+D / Ctrl+Shift+E |
+| Focus an adjacent pane | Cmd+Option+Arrow | Alt+Arrow |
+| Zoom current pane | Cmd+Shift+Enter | Ctrl+Shift+Enter |
+| Toggle tab / context sidebar | Cmd+B / Cmd+Shift+B | Ctrl+Shift+B / Ctrl+Alt+B |
+| Find | Cmd+F | Ctrl+Shift+F |
+| Next / previous search result | Enter / Shift+Enter | Enter / Shift+Enter |
+| Command palette | Cmd+K or Cmd+P | Ctrl+Shift+K or Ctrl+Shift+P |
+| AI panel | Cmd+I | Ctrl+Shift+I |
+| Previous / next command block | Cmd+Up / Cmd+Down | Ctrl+Shift+Up / Ctrl+Shift+Down |
+| Select current block output | Cmd+Shift+A | Ctrl+Shift+A |
+| Clear terminal output | Cmd+L or Ctrl+L | Ctrl+Shift+L |
+| Increase / decrease / reset font | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| Settings | Cmd+, | Ctrl+, |
+| Copy / paste | Cmd+C / Cmd+V | Ctrl+Shift+C / Ctrl+Shift+V |
+| Cycle shell suggestions | Alt+/ | Not implemented |
+| Review / discard staged paste | Enter / Ctrl+G | Not implemented |
+| Remove staged paste placeholder | Backspace | Not implemented |
+| Start / end of input | Cmd+Left / Cmd+Right | PowerShell default |
+| Previous / next word | Option+Left / Option+Right | PowerShell default |
+| Delete before / after cursor | Cmd+Backspace / Cmd+Delete | Ctrl+Backspace / PowerShell default |
+| New input line | Shift+Enter | PowerShell default |
+| Send AI message | Cmd+Enter | Enter |
+| Reorder a focused tab or to-do | Option+Up / Option+Down | Not implemented |
+| Optional Quake window | Ctrl+` (enable in General) | Ctrl+` (enable in General) |
 
 All primary actions also appear in the native App, Shell, Edit, View, Window, and Help menus. Themes include Basalt, Midnight, Solarized dark, Orchid, Paper, High contrast, and System. Appearance settings control font, real ligatures, size, line height, cursor, opacity, and vibrancy. Reduced Motion disables animations. Privacy settings clear saved session state and AI history.
 

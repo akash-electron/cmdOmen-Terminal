@@ -5,7 +5,7 @@ export function serializeSession(input) {
     if (!node || depth > 12 || ++count > 256) return null;
     if (node.type === 'pane') {
       if (typeof node.id !== 'string' || !/^[\w-]{1,80}$/.test(node.id) || seen.has(node.id)) return null;
-      if (typeof node.cwd !== 'string' || !node.cwd.startsWith('/') || node.cwd.length > 4096 || /[\x00-\x1f\x7f]/.test(node.cwd)) return null;
+      if (typeof node.cwd !== 'string' || !(/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(node.cwd) || node.cwd.startsWith('/')) || node.cwd.length > 4096 || /[\x00-\x1f\x7f]/.test(node.cwd)) return null;
       seen.add(node.id);
       return { type: 'pane', id: node.id, cwd: node.cwd };
     }

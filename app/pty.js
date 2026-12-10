@@ -2,7 +2,7 @@ import pty from '@lydell/node-pty';
 import { randomUUID } from 'node:crypto';
 import { createFlowControl } from './flow.js';
 import { createOscScanner } from './protocol.js';
-import { shellEnvironment } from './platform.js';
+import { shellCommand, shellEnvironment } from './platform.js';
 
 export function createPtyManager(options) {
   const panes = new Map();
@@ -16,9 +16,12 @@ export function createPtyManager(options) {
       // Subscribe/start is separate so the renderer can mount xterm before any data.
       pane.start = () => {
         if (pane.child) return;
-        const child = pty.spawn('/bin/zsh', ['-l', '-i'], {
+        const [command, args] = shellCommand({ platform: options.platform, shellDir: options.shellDir, pwsh: options.pwsh });
+        const child = pty.spawn(command, args, {
           name: 'xterm-256color', cols, rows, cwd,
           env: shellEnvironment(process.env, { ...options, pasteReview }), encoding: 'utf8',
+          // The bundled OpenConsole passes cmdOmen's OSC 6977 events through unchanged.
+          ...(options.platform === 'win32' ? { useConpty: true, useConptyDll: true } : {}),
         });
         pane.child = child;
         pane.flow = createFlowControl(() => child.pause(), () => child.resume());

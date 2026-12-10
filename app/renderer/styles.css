@@ -286,6 +286,13 @@ dialog::backdrop { background: #0005; }
 @media (max-width: 900px) { .settings-body { padding: 64px 24px 24px; } .find-overlay input { width: 120px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
+/* Windows: no traffic lights on the left; minimise/maximise/close sit over the top right. */
+.platform-win32 .titlebar-brand { padding-left: 14px; }
+.platform-win32 .titlebar-context { padding-right: 140px; }
+.platform-win32 .context-hidden .titlebar-center { padding-right: 140px; }
+.platform-win32 .context-hidden .titlebar-context { padding: 0; }
+.platform-win32 .settings-nav, .platform-win32 .settings-body { padding-top: 44px; }
+
 /* Model picker: a pill in the composer and a popover above it. */
 .ai-composer { position: relative; }
 .model-pill { min-height: 24px; max-width: 46%; gap: 4px; padding: 3px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 10px; color: var(--text); background: var(--surface); }

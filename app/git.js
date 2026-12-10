@@ -16,8 +16,8 @@ export function parseGitStatus(output) {
 
 export async function gitStatus(cwd) {
   try {
-    const { stdout } = await exec('/usr/bin/git', ['--no-optional-locks', '-C', cwd, 'status', '--porcelain=v2', '--branch', '--untracked-files=normal'], {
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, timeout: 3000, maxBuffer: 2 * 1024 * 1024,
+    const { stdout } = await exec(process.platform === 'win32' ? 'git' : '/usr/bin/git', ['--no-optional-locks', '-C', cwd, 'status', '--porcelain=v2', '--branch', '--untracked-files=normal'], {
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, timeout: 3000, maxBuffer: 2 * 1024 * 1024, ...(process.platform === 'win32' ? { windowsHide: true } : {}),
     });
     return parseGitStatus(stdout);
   } catch { return { repository: false, branch: '', ahead: 0, behind: 0, changed: 0 }; }

@@ -4,7 +4,7 @@ import { parseOsc, createOscScanner } from '../app/protocol.js';
 import { createFlowControl } from '../app/flow.js';
 import { text, integer, paneId, webURL, settingsPatch, chatMessages } from '../app/validation.js';
 import { serializeSession, paneLeaves, splitPane, removePane } from '../app/session-state.js';
-import { shellQuote, shellEnvironment, nodeWrapper, parseFileReference, splitEditor } from '../app/platform.js';
+import { shellCommand, shellQuote, shellEnvironment, nodeWrapper, parseFileReference, splitEditor } from '../app/platform.js';
 import { parseGitStatus } from '../app/git.js';
 import { renderIcon } from '../scripts/icon-png.mjs';
 import { inflateSync } from 'node:zlib';
@@ -102,6 +102,26 @@ test('app shell environment preserves ZDOTDIR provenance and scopes Electron nod
   assert.equal(shellEnvironment({}, options).LANG, 'en_US.UTF-8');
   assert.equal(shellQuote("a'b"), "'a'\\''b'");
   assert.equal(nodeWrapper('/path with spaces/Electron'), '#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec \'/path with spaces/Electron\' "$@"\n');
+});
+
+test('Windows shell launch, environment, wrapper and quoting stay PowerShell-safe', () => {
+  assert.deepEqual(shellCommand({ platform: 'darwin', shellDir: '/shell' }), ['/bin/zsh', ['-l', '-i']]);
+  assert.deepEqual(shellCommand({ platform: 'win32', shellDir: "C:\\cmdomen\\shell", pwsh: true }), ['pwsh.exe', ['-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', ". 'C:\\cmdomen\\shell\\integration.ps1'"]]);
+  assert.equal(shellCommand({ platform: 'win32', shellDir: "C:\\a'b" })[1].at(-1), ". 'C:\\a''b\\integration.ps1'");
+  assert.equal(shellQuote("a'b", 'win32'), "'a''b'");
+  assert.equal(nodeWrapper('C:\\Program Files\\Electron.exe', 'win32'), '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\Electron.exe" %*\r\n');
+  const env = shellEnvironment({ ZDOTDIR: 'ignored', CMDOMEN_BOOT_TUI: 'bad' }, { platform: 'win32', shellDir: 'C:\\shell', cli: 'C:\\cli', wrapper: 'C:\\node.cmd', version: '1' });
+  assert.equal(env.CMDOMEN_SESSION, '1'); assert.equal(env.CMDOMEN_CLI, 'C:\\cli'); assert.equal(env.CMDOMEN_NODE, 'C:\\node.cmd');
+  assert.equal(env.ZDOTDIR, undefined); assert.equal(env.CMDOMEN_BOOT_TUI, undefined); assert.equal(env.CMDOMEN_BOOT_ZDOTDIR, undefined);
+});
+
+test('Windows absolute paths are accepted by session and OSC validation', () => {
+  const saved = serializeSession({ tabs: [{ id: 'win', layout: { type: 'pane', id: 'pane', cwd: 'C:\\Users\\Akash\\project' } }] });
+  assert.equal(saved.tabs[0].layout.cwd, 'C:\\Users\\Akash\\project');
+  assert.equal(serializeSession({ tabs: [{ id: 'unc', layout: { type: 'pane', id: 'pane', cwd: '\\\\server\\share\\project' } }] }).tabs.length, 1);
+  assert.equal(parseOsc('path=C:\\Users\\Akash\\project').value, 'C:\\Users\\Akash\\project');
+  assert.equal(parseOsc('path=\\\\server\\share\\project').value, '\\\\server\\share\\project');
+  assert.equal(parseOsc(`path=${'C'.repeat(4097)}`), null);
 });
 
 test('app file references and editor arguments are parsed without evaluating shell syntax', () => {

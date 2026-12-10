@@ -1,4 +1,4 @@
-import { el, button, icon, showError } from './dom.js';
+import { el, button, icon, showError, keyLabel } from './dom.js';
 import { reducedMotion } from './motion.js';
 
 export function columnWidths({ width = 1380, tabsHidden = false, contextHidden = false, left, right } = {}) {
@@ -25,16 +25,16 @@ export function createTitlebar(app, root, selector) {
   const header = el('header', 'unified-titlebar');
   const brand = el('div', 'titlebar-brand');
   const name = el('div', 'brand'); name.append(icon('omen'), el('span', '', 'cmdOmen'));
-  brand.append(name, button('New tab', () => app.workspace.newTab(), { glyph: 'plus', className: 'icon-button', title: 'New tab  ⌘T' }));
+  brand.append(name, button('New tab', () => app.workspace.newTab(), { glyph: 'plus', className: 'icon-button', title: `New tab  ${keyLabel('new-tab')}` }));
   const center = el('div', 'titlebar-center');
   const location = el('span', 'workspace-location', 'Terminal');
   const branch = el('span', 'titlebar-branch');
   const actions = el('div', 'titlebar-actions');
   actions.append(
-    button('Find', () => app.action('find'), { glyph: 'search', className: 'icon-button', title: 'Find in terminal  ⌘F' }),
-    button('Ask AI', () => app.action('ai'), { glyph: 'spark', className: 'icon-button', title: 'Ask AI  ⌘I' }),
-    button('Toggle tabs', () => app.action('toggle-tabs'), { glyph: 'sidebar', className: 'icon-button', title: 'Toggle tabs  ⌘B' }),
-    button('Toggle context', () => app.action('toggle-context'), { glyph: 'sidebarRight', className: 'icon-button', title: 'Toggle context  ⌘⇧B' }),
+    button('Find', () => app.action('find'), { glyph: 'search', className: 'icon-button', title: `Find in terminal  ${keyLabel('find')}` }),
+    button('Ask AI', () => app.action('ai'), { glyph: 'spark', className: 'icon-button', title: `Ask AI  ${keyLabel('ai')}` }),
+    button('Toggle tabs', () => app.action('toggle-tabs'), { glyph: 'sidebar', className: 'icon-button', title: `Toggle tabs  ${keyLabel('toggle-tabs')}` }),
+    button('Toggle context', () => app.action('toggle-context'), { glyph: 'sidebarRight', className: 'icon-button', title: `Toggle context  ${keyLabel('toggle-context')}` }),
   );
   center.append(location, branch, actions);
   const right = el('div', 'titlebar-context'); right.append(selector);

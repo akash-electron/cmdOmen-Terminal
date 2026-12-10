@@ -1,6 +1,6 @@
 # cmdOmen
 
-**A zsh terminal for macOS with command blocks, AI help that never runs anything on its own, project tasks, and live Git & system stats.** Use it as a native Mac app, or as a full-screen workbench inside the terminal you already have.
+**A PowerShell terminal for Windows and zsh terminal for macOS with command blocks, AI help that never runs anything on its own, project tasks, and live Git & system stats.** Use it as a native Electron app, or as a full-screen workbench inside the terminal you already have.
 
 [**Download for Mac**](https://github.com/akash-electron/cmdOmen-Terminal/releases/latest/download/cmdOmen-arm64.dmg) · [Mac app guide](docs/APP.md) · [Terminal workbench](#terminal-workbench) · [AI help](#ai-help) · [Report an issue](https://github.com/akash-electron/cmdOmen-Terminal/issues/new)
 
@@ -18,7 +18,7 @@ cmdOmen runs your real zsh with your own config. It doesn't need a daemon or a c
 | Split panes, command blocks, Cmd+F, Cmd+K palette | Yes | — |
 | Themes, settings window, notifications, session restore | Yes | — |
 
-Both use the same zsh integration (`shell/`) and the same core (`lib/`). A feature added to one usually shows up in the other.
+Both use the same shared core (`lib/`). The Mac app and terminal workbench use the zsh integration; the Windows app uses the PowerShell integration.
 
 ## Mac app
 
@@ -38,6 +38,12 @@ What you get:
 - **Built for macOS.** The app has a native menu bar, Cmd+F search, a Cmd+K palette, six themes, light/dark following the system, font zoom and an optional drop-down Quake window. It also shows notifications when long commands finish, and its animations follow Reduce Motion.
 
 See the [Mac app guide](docs/APP.md) for all shortcuts and settings. To build it yourself, run `npm ci && npm run app` to start it, or `npm run dist` to make the DMG.
+
+### Windows
+
+Download the NSIS setup from [Releases](https://github.com/akash-electron/cmdOmen-Terminal/releases). The installer is unsigned, so Windows SmartScreen may require **More info → Run anyway**. The Windows app uses PowerShell (preferring PowerShell 7 when `pwsh.exe` is available); suggestions and paste review are macOS-only for now. Windows shortcuts use **Ctrl+Shift** to avoid sending ordinary Ctrl+letter keys to PowerShell.
+
+The Windows build is an early beta for 64-bit Windows 10 and 11. It is built on a Mac and has not been tested on Windows hardware yet. Inserting multi-line AI commands is not supported on Windows yet. Please [report what breaks](https://github.com/akash-electron/cmdOmen-Terminal/issues/new). To build the installer yourself, run `npm ci && npm run dist:win`.
 
 ## Latest release
 
@@ -102,7 +108,7 @@ The workbench runs inside Terminal.app, iTerm2 or any other terminal:
 
 ### Quick start
 
-Requires Node.js 22+ and zsh 5.9+. Tested on macOS. Linux x64/arm64 is targeted but not yet verified. Native Windows is not supported for interactive mode.
+Requires Node.js 22+ and zsh 5.9+ for the terminal workbench. The Electron app supports macOS and Windows; Windows uses PowerShell. Linux x64/arm64 is targeted but not yet verified for the native app.
 
 Clone the repository and run CmdOmen from source:
 

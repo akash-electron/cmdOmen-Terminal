@@ -21,7 +21,7 @@ export function parseOsc(payload) {
   if (type === 'paste' && /^on\|[1-9]\d{0,5}$/.test(value)) return { type, value: true, lines: Number(value.slice(3)) };
   if (type === 'clear' && value === 'output') return { type, value };
   if (type === 'cwd' && value.length <= 120) return { type, value };
-  if (type === 'path' && value.startsWith('/') && value.length <= 4096) return { type, value };
+  if (type === 'path' && (/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(value) || value.startsWith('/')) && value.length <= 4096) return { type, value };
   if (type === 'branch' && /^[a-zA-Z0-9._/-]{0,24}$/.test(value)) return { type, value };
   if (type === 'cmd' || type === 'ai') {
     const decoded = decode(value);
