@@ -14,8 +14,12 @@ export function createPtyManager(options) {
       const pane = { id, owner, cwd, prompt: false, running: false, command: '', output: '', branch: '', visible: true, ready: false, gitAt: -Infinity, gitPending: false };
       panes.set(id, pane);
       // Subscribe/start is separate so the renderer can mount xterm before any data.
-      pane.start = () => {
+      // The renderer passes its fitted size so zsh never draws its first prompt
+      // (and its PROMPT_SP '%' marker) at a stale width.
+      pane.start = (size = {}) => {
         if (pane.child) return;
+        if (size.cols) cols = size.cols;
+        if (size.rows) rows = size.rows;
         const [command, args] = shellCommand({ platform: options.platform, shellDir: options.shellDir, pwsh: options.pwsh });
         const child = pty.spawn(command, args, {
           name: 'xterm-256color', cols, rows, cwd,

@@ -54,12 +54,12 @@ test('AI CLI emits command-only stdout, streams explanations from stdin, and nev
   const fake = join(root, 'fake-ai');
   writeFileSync(fake, `#!${process.execPath}\nconsole.log(JSON.stringify({type:'text',part:{text:'{"command":"ls -lh","explanation":"files"}'}}));\n`);
   chmodSync(fake, 0o700);
-  writeFileSync(join(root, 'config', 'cmdomen', 'config.json'), JSON.stringify({ ai: { backend: 'opencode-agentrouter', cliCommand: fake } }));
+  writeFileSync(join(root, 'config', 'cmdomen', 'config.json'), JSON.stringify({ ai: { backend: 'opencode', cliCommand: fake } }));
   const result = command('ai', '--command', '--', 'list files');
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, 'ls -lh\n');
   const status = command('ai', 'status');
-  assert.match(status.stdout, /Backend: opencode-agentrouter/);
+  assert.match(status.stdout, /Backend: opencode/);
   assert.match(status.stdout, /Key present: yes/);
   assert.doesNotMatch(status.stdout + status.stderr, /fixture-only/);
   assert.equal(command('ai', 'setup').status, 1);

@@ -7,6 +7,8 @@ export const themes = {
   'high-contrast': { name: 'High contrast', bg: '#000000', surface: '#121212', raised: '#272727', text: '#ffffff', muted: '#c7c7c7', accent: '#8fffe1', red: '#ffb1b1', amber: '#ffe49c', border: '#767676' },
 };
 
+export const defaultTerminalFont = '"JetBrains Mono", "SF Mono", Menlo, Monaco, Consolas, monospace';
+
 export function getTheme(name, dark = true) { return themes[name === 'system' ? dark ? 'basalt' : 'paper' : name] ?? themes.basalt; }
 
 export function contrast(a, b) {

@@ -39,7 +39,6 @@ export function renderMarkdown(root, text, insert) {
 // Keep in step with CLI_BACKENDS in lib/ai.js: [id, tab label, full name, model used when blank].
 export const AI_BACKENDS = [
   ['auto', 'Auto', 'Auto-detect', ''],
-  ['opencode-agentrouter', 'XingchiAPI', 'XingchiAPI / AgentRouter', 'xingchiapi/gpt-6.1-sol'],
   ['claude-code', 'Claude', 'Claude Code', ''],
   ['opencode', 'OpenCode', 'OpenCode', ''],
   ['codex', 'Codex', 'Codex CLI', ''],
@@ -116,7 +115,7 @@ function createModelPicker(anchor) {
     });
     if (loading) nodes.push(el('p', 'model-empty muted shimmer-text', 'Loading models…'));
     else if (failure) nodes.push(el('p', 'model-empty danger', failure));
-    else if (viewing === 'auto') nodes.push(el('p', 'model-empty muted', 'Uses the first installed CLI: XingchiAPI, Claude Code, OpenCode, Codex, then Gemini.'));
+    else if (viewing === 'auto') nodes.push(el('p', 'model-empty muted', 'Uses the first installed CLI: Claude Code, OpenCode, Codex, then Gemini.'));
     else if (rows.length === 1 && !models.length && !search.value) nodes.push(el('p', 'model-empty muted', 'This backend has no model list. Type a model name above.'));
     list.replaceChildren(...nodes);
     note.textContent = loading ? '' : models.length ? `${models.length} models` : '';

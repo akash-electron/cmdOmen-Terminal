@@ -660,9 +660,9 @@ _cmdomen_workbench_context() {
     return 0
   fi
   if (( ${+NO_COLOR} )); then
-    PROMPT='%1~ %(?..[exit %?] )%(!.#.❯) '
+    PROMPT='%1~ %(!.#.❯) '
   else
-    PROMPT='%F{116}%1~%f %(?.%F{116}.%F{210}[exit %?] )%(!.#.❯)%f '
+    PROMPT='%F{116}%1~%f %(?.%F{116}.%F{210})%(!.#.❯)%f '
   fi
   RPROMPT=''
   return 0
@@ -841,22 +841,176 @@ for _cmdomen_keymap in emacs viins vicmd; do
 done
 unset _cmdomen_keymap _cmdomen_backspace_code
 
+# Directory listing card. For a plain `ls` in cmdOmen the shell owns the layout:
+# it emits the listing as OSC 6977 (so the app can draw a card) and then prints
+# the same rows as plain text, which keeps the scrollback and any pipe honest.
+# Anything the card cannot represent exactly goes to the real ls.
+_cmdomen_ls() {
+  emulate -L zsh
+  setopt extended_glob null_glob
+  local -a operands
+  local arg opt_all=0 opt_almost=0
+  for arg in "$@"; do
+    case $arg in
+      (-a) opt_all=1 ;;
+      (-A) opt_almost=1 ;;
+      (-F|-G) ;;
+      (*) operands+=("$arg") ;;
+    esac
+  done
+  if (( ${#operands} > 1 )) || [[ ! -t 1 ]]; then
+    command ls "${_cmdomen_ls_flags[@]}" "$@"
+    return
+  fi
+  local dir=${operands[1]:-.}
+  if [[ ! -d $dir ]]; then
+    command ls "${_cmdomen_ls_flags[@]}" "$@"
+    return
+  fi
+  dir=${dir:a}
+  local -a entries
+  if (( opt_all || opt_almost )); then
+    entries=($dir/*(ND:t))
+  else
+    entries=($dir/*(N:t))
+  fi
+  local count=${#entries}
+  if (( count > 400 )) || [[ $dir == *[[:cntrl:]]* ]]; then
+    command ls "${_cmdomen_ls_flags[@]}" "$@"
+    return
+  fi
+
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  local -A kind size
+  local name entry
+  local -a stat
+  for name in $entries; do
+    if [[ $name == *[[:cntrl:]]* ]]; then
+      command ls "${_cmdomen_ls_flags[@]}" "$@"
+      return
+    fi
+    entry=$dir/$name
+    if [[ -L $entry ]]; then
+      kind[$name]=l
+    elif [[ -d $entry ]]; then
+      kind[$name]=d
+    elif [[ -f $entry && -x $entry ]]; then
+      kind[$name]=x
+    else
+      kind[$name]=f
+    fi
+    if [[ ${kind[$name]} == (f|x) ]]; then
+      if zstat -A stat -L +size -- $entry 2>/dev/null; then
+        size[$name]=${stat[1]:-0}
+      else
+        size[$name]=0
+      fi
+    fi
+  done
+
+  # Folders first, everything else after, both sorted case-insensitively.
+  local -a folders others ordered
+  for name in $entries; do
+    if [[ ${kind[$name]} == d ]]; then
+      folders+=("$name")
+    else
+      others+=("$name")
+    fi
+  done
+  folders=(${(oi)folders})
+  others=(${(oi)others})
+  ordered=($folders $others)
+
+  local label longest=0
+  for name in $ordered; do
+    if [[ ${kind[$name]} == d ]]; then
+      label=$name/
+    else
+      label=$name
+    fi
+    (( ${#label} > longest )) && longest=${#label}
+  done
+  local width=$(( longest + 6 ))
+  (( width > 36 )) && width=36
+  (( width < 1 )) && width=1
+  local cols=$(( ${COLUMNS:-80} / width ))
+  (( cols < 1 )) && cols=1
+  (( cols > 40 )) && cols=40
+  local body=0
+  (( count > 0 )) && body=$(( (count + cols - 1) / cols ))
+  local rows=$(( body + 2 ))
+
+  local -a parts
+  local escaped
+  for name in $ordered; do
+    escaped=${name//\\/\\\\}
+    escaped=${escaped//\"/\\\"}
+    if [[ ${kind[$name]} == (f|x) ]]; then
+      parts+=("{\"n\":\"$escaped\",\"t\":\"${kind[$name]}\",\"s\":${size[$name]:-0}}")
+    else
+      parts+=("{\"n\":\"$escaped\",\"t\":\"${kind[$name]}\"}")
+    fi
+  done
+  escaped=${dir//\\/\\\\}
+  escaped=${escaped//\"/\\\"}
+  local json="{\"dir\":\"$escaped\",\"cols\":$cols,\"rows\":$rows,\"items\":[${(j:,:)parts}]}"
+  local encoded
+  encoded=$(builtin print -rn -- "$json" | command base64 | command tr -d '\r\n')
+  if (( ${#encoded} == 0 || ${#encoded} > 32000 )); then
+    command ls "${_cmdomen_ls_flags[@]}" "$@"
+    return
+  fi
+
+  builtin printf '\e]6977;list=%s\e\\' "$encoded"
+  local header
+  if (( count == 0 )); then
+    header='Empty folder'
+  else
+    local folder_suffix='s' file_suffix='s'
+    (( ${#folders} == 1 )) && folder_suffix=''
+    (( ${#others} == 1 )) && file_suffix=''
+    header="${#folders} folder${folder_suffix}, ${#others} file${file_suffix}"
+  fi
+  builtin print -r -- "$header"
+
+  # The app draws the names on its card. Empty rows reserve the card's space and,
+  # unlike a text grid, never re-wrap outside the card when the pane narrows.
+  # Pipes and `ls -l` still get the real ls output (see the fallbacks above).
+  local row
+  for (( row = 0; row < body; row++ )); do builtin print; done
+  builtin print
+  return 0
+}
+
 # Colourful ls: folders bold blue, links cyan, executables green, with a type
 # marker (/ folder, * executable, @ link). Anything the user already set wins;
 # NO_COLOR or CMDOMEN_LS_COLORS=0 turns it off.
+typeset -ga _cmdomen_ls_flags=()
 if (( ! ${+NO_COLOR} )) && [[ ${CMDOMEN_LS_COLORS-1} != 0 ]]; then
   [[ -n ${CLICOLOR-} ]] || export CLICOLOR=1
   [[ -n ${LSCOLORS-} ]] || export LSCOLORS='ExGxFxdxCxegedabagacad'
   [[ -n ${LS_COLORS-} ]] || export LS_COLORS='di=1;34:ln=1;36:so=1;35:pi=33:ex=1;32:bd=34;46:cd=34;43:su=30;41:sg=30;46:tw=30;42:ow=30;43'
   if (( ! $+aliases[ls] && ! $+functions[ls] )); then
     if command ls --color=auto -d . >/dev/null 2>&1; then
-      alias ls='ls --color=auto -F'
+      _cmdomen_ls_flags=(--color=auto -F)
     else
-      alias ls='ls -GF'
+      _cmdomen_ls_flags=(-GF)
+    fi
+    if [[ ${TERM_PROGRAM-} == cmdOmen && ${CMDOMEN_LS_CARDS-1} != 0 ]]; then
+      ls() { _cmdomen_ls "$@" }
+    else
+      alias ls="ls ${_cmdomen_ls_flags}"
     fi
   fi
-  (( $+aliases[ll] || $+functions[ll] || $+commands[ll] )) || alias ll='ls -lh'
-  (( $+aliases[la] || $+functions[la] || $+commands[la] )) || alias la='ls -lAh'
+  (( $+aliases[ll] || $+functions[ll] || $+commands[ll] )) || alias ll="command ls ${_cmdomen_ls_flags} -lh"
+  (( $+aliases[la] || $+functions[la] || $+commands[la] )) || alias la="command ls ${_cmdomen_ls_flags} -lAh"
+fi
+
+if (( ! $+functions[command_not_found_handler] )); then
+  command_not_found_handler() {
+    builtin print -u2 -P -- "%F{210}✗ Command not found:%f ${1//\%/%%}"
+    return 127
+  }
 fi
 
 if (( _cmdomen_tui )); then

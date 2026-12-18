@@ -3,7 +3,7 @@ import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { join, resolve, basename, isAbsolute } from 'node:path';
+import { join, resolve, basename, extname, isAbsolute } from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { createPtyManager } from './pty.js';
@@ -75,7 +75,7 @@ async function saveSessions() {
   if (!config.session.restoreTabs) return;
   const state = [...sessions.values()][0];
   if (!state) return;
-  const temp = `${sessionFile}.${process.pid}.tmp`;
+  const temp = `${sessionFile}.${process.pid}.${randomUUID()}.tmp`;
   await writeFile(temp, JSON.stringify(serializeSession(state)), { mode: 0o600 });
   await rename(temp, sessionFile);
 }
@@ -105,7 +105,7 @@ function finished(value, event) {
   noticeCounts.set(value.id, (noticeCounts.get(value.id) ?? 0) + 1);
   updateBadge();
   if (event.duration < config.terminal.notifyAfterSeconds * 1000 || !Notification.isSupported()) return;
-  const notification = new Notification({ title: value.command.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160), body: `${event.code ? '✗' : '✓'} Finished in ${(event.duration / 1000).toFixed(1)}s${event.code ? ` · exit ${event.code}` : ''}` });
+  const notification = new Notification({ title: value.command.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160), body: `${event.code ? '✗' : '✓'} Finished in ${(event.duration / 1000).toFixed(1)}s${event.code ? ' · failed' : ''}` });
   notification.on('click', () => { win.show(); win.focus(); send(win, 'app:action', { type: 'focus-pane', id: value.id }); });
   notification.show();
 }
@@ -143,7 +143,7 @@ async function createWindow({ quake = false } = {}) {
       const result = await dialog.showMessageBox(win, { type: 'warning', message: 'Close this window and stop its running commands?', buttons: ['Keep open', 'Close window'], defaultId: 0, cancelId: 0 });
       if (result.response !== 1) return;
     }
-    await saveSessions();
+    try { await saveSessions(); } catch (error) { console.error(`cmdOmen: could not save session: ${error.message}`); }
     win.forceClose = true;
     win.close();
   });
@@ -208,7 +208,7 @@ function installIPC() {
     if (config.session.restoreTabs && windows.size === 1 && !sessions.size) {
       try { saved = serializeSession(JSON.parse(await readFile(sessionFile, 'utf8'))); } catch { /* First launch or invalid session. */ }
     }
-    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, shortcuts: shortcutTable(process.platform), version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
+    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, accessibility: app.accessibilitySupportEnabled, shortcuts: shortcutTable(process.platform), version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
   });
   handle('pty:create', async (event, value) => {
     if (quitting) throw new Error('cmdOmen is quitting');
@@ -216,7 +216,10 @@ function installIPC() {
     const cwd = await validDirectory(value.cwd);
     return manager.create({ owner: event.sender.id, cwd, pasteReview: config.terminal.confirmMultilinePaste !== false, cols: integer(value.cols ?? 100, 'columns', 2, 1000), rows: integer(value.rows ?? 30, 'rows', 2, 500), send: (channel, payload) => event.sender.isDestroyed() || event.sender.send(channel, payload) });
   });
-  handle('pty:start', (event, value) => pane(event, value).start());
+  handle('pty:start', (event, value) => pane(event, value).start({
+    cols: value.cols === undefined ? undefined : integer(value.cols, 'columns', 2, 1000),
+    rows: value.rows === undefined ? undefined : integer(value.rows, 'rows', 2, 500),
+  }));
   handle('pty:write', (event, value) => {
     const target = pane(event, value);
     if (typeof value.data !== 'string' || value.data.length > 1024 * 1024 || value.data.includes('\0')) throw new Error('Invalid terminal input');
@@ -302,6 +305,13 @@ function installIPC() {
     if (!reference) throw new Error('Invalid file path');
     const path = resolve(target.cwd, reference.path.startsWith('~/') ? join(os.homedir(), reference.path.slice(2)) : reference.path);
     if (!(await stat(path)).isFile()) throw new Error('File is unavailable');
+    const executableExtensions = new Set(['command', 'terminal', 'tool', 'app', 'pkg', 'sh', 'bash', 'zsh', 'bat', 'cmd', 'exe', 'com', 'lnk', 'ps1', 'vbs', 'js', 'jar', 'url', 'webloc', 'fileloc', 'scr', 'msi']);
+    async function safeOpen(file) {
+      const extension = extname(file).slice(1).toLowerCase();
+      const executable = executableExtensions.has(extension) || (process.platform !== 'win32' && (((await stat(file)).mode & 0o111) !== 0));
+      if (executable) { shell.showItemInFolder(file); return; }
+      await shell.openPath(file);
+    }
     let lines;
     if (process.platform === 'win32') {
       const editor = process.env.VISUAL || process.env.EDITOR || '';
@@ -322,7 +332,7 @@ function installIPC() {
         const positional = /code|cursor|zed|subl/.test(name) ? ['-g', `${path}:${reference.line}:${reference.column}`] : [path];
         let launch;
         try { launch = process.platform === 'win32' ? windowsLaunch(file, [...args, ...positional]) : { file, args: [...args, ...positional] }; }
-        catch { await shell.openPath(path); return; }
+        catch { await safeOpen(path); return; }
         const child = spawn(launch.file, launch.args, { stdio: 'ignore', detached: true, ...(process.platform === 'win32' ? { windowsHide: true, env: launch.env } : {}) });
         child.on('error', () => broadcast('app:action', { type: 'error', message: 'Editor could not start. Check VISUAL or EDITOR.' }));
         child.unref();
@@ -331,10 +341,10 @@ function installIPC() {
       const positional = ['-g', `${path}:${reference.line}:${reference.column}`];
       let launch;
       try { launch = process.platform === 'win32' ? windowsLaunch(lines[1], positional) : { file: lines[1], args: positional }; }
-      catch { await shell.openPath(path); return; }
+      catch { await safeOpen(path); return; }
       const child = spawn(launch.file, launch.args, { detached: true, stdio: 'ignore', ...(process.platform === 'win32' ? { windowsHide: true, env: launch.env } : {}) });
-      child.on('error', () => shell.openPath(path)); child.unref();
-    } else await shell.openPath(path);
+      child.on('error', () => { safeOpen(path).catch(() => {}); }); child.unref();
+    } else await safeOpen(path);
   });
   handle('app:image', async (_event, value, win) => {
     const image = text(value?.data, 'PNG', 12 * 1024 * 1024);
@@ -478,7 +488,7 @@ async function prepareQuit(message = 'Quit cmdOmen and stop running commands?') 
     const result = await dialog.showMessageBox({ type: 'warning', message, buttons: ['Keep open', 'Quit'], defaultId: 0, cancelId: 0 });
     if (result.response !== 1) { quitting = false; return false; }
   }
-  await saveSessions();
+  try { await saveSessions(); } catch (error) { console.error(`cmdOmen: could not save session: ${error.message}`); }
   confirmedQuit = true;
   for (const request of requests.values()) request.controller.abort();
   for (const value of manager.panes.values()) manager.close(value.id);

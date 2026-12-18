@@ -66,10 +66,10 @@ export function attachBlocks(pane, callbacks) {
     decoration.onRender((node) => {
       node.className = `xterm-decoration block-decoration ${block.running ? 'running' : block.exitCode ? 'failed' : 'success'}`;
       node.replaceChildren();
-      const mark = button(block.running ? 'Running command' : `Command finished, exit ${block.exitCode}`, () => show(block), { className: 'block-mark' });
+      const mark = button(block.running ? 'Running command' : block.exitCode ? 'Command failed' : 'Command succeeded', () => show(block), { className: 'block-mark' });
       mark.textContent = block.running ? '◌' : block.exitCode ? '✗' : '✓';
       mark.addEventListener('mouseenter', () => show(block));
-      const meta = el('span', 'block-meta', block.running ? 'Running' : `${durationLabel(block.duration)}${block.exitCode ? ` · exit ${block.exitCode}` : ''}`);
+      const meta = el('span', 'block-meta', block.running ? 'Running' : `${durationLabel(block.duration)}${block.exitCode ? ' · failed' : ''}`);
       node.append(mark, meta);
     });
   }

@@ -26,7 +26,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; f
 h1, h2, h3, h4, p { margin: 0; }
 h2 { font-size: 14px; font-weight: 600; }
 h3 { font-size: 13px; font-weight: 600; }
-code, pre, kbd { font-family: 'SF Mono', Menlo, Monaco, monospace; }
+code, pre, kbd { font-family: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, monospace; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; font-size: 12px; }
 kbd { color: var(--muted); font-size: 11px; font-weight: 400; }
 .muted, .empty { color: var(--muted); }
@@ -289,6 +289,7 @@ dialog::backdrop { background: #0005; }
 @keyframes shimmer { to { background-position: -220% 0; } }
 @media (max-width: 1100px) { .context-section { padding: 16px; } .titlebar-branch { display: none; } .titlebar-center { gap: 8px; padding-left: 8px; } }
 @media (max-width: 900px) { .settings-body { padding: 64px 24px 24px; } .find-overlay input { width: 120px; } }
+@media (prefers-reduced-motion: no-preference) { .xterm .xterm-cursor-blink { animation-timing-function: ease-in-out; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 /* Windows: no traffic lights on the left; minimise/maximise/close sit over the top right. */
@@ -342,3 +343,36 @@ dialog::backdrop { background: #0005; }
 .inline-ai-loader .ai-loader { margin: 0; min-height: 0; height: 100%; gap: 6px; padding-left: 4px; white-space: nowrap; font-size: 0.92em; }
 .chat-messages, .chat-assistant, .chat-user { user-select: text; -webkit-user-select: text; }
 @media (prefers-reduced-motion: reduce) { .ai-loader-glyph::before, .ai-loader-verb { animation: none; } .ai-loader-verb { -webkit-text-fill-color: var(--accent); } }
+
+/* Directory listing card: sits over the shell's plain-text listing. */
+:root {
+  --kind-folder: #7cb7ff; --kind-code: #e9c18d; --kind-config: #f0a46c; --kind-doc: var(--text);
+  --kind-image: #c9acf0; --kind-archive: #f49c9c; --kind-exec: #8ddb8c; --kind-link: #82d5ca; --kind-file: var(--muted);
+}
+:root[style*="color-scheme: light"] {
+  --kind-folder: #275fa8; --kind-code: #805619; --kind-config: #9a4a12; --kind-image: #824398;
+  --kind-archive: #ae293f; --kind-exec: #1f7a3a; --kind-link: #14675e;
+}
+.listing-card { position: relative; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; pointer-events: auto; overflow: hidden; display: grid; grid-template-rows: var(--listing-row) 1fr; font: inherit; color: var(--text); height: 100%; padding: calc(var(--listing-row) / 2) 14px; box-sizing: border-box; max-width: calc(var(--term-width, 100%) - 8px); }
+.listing-header { display: flex; align-items: center; gap: 16px; height: var(--listing-row); line-height: var(--listing-row); padding: 0 8px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: .92em; white-space: nowrap; overflow: hidden; min-width: 0; }
+.listing-count { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+.listing-count svg { width: 1em; height: 1em; flex-shrink: 0; color: var(--muted); }
+.listing-dir { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.listing-grid { display: grid; grid-auto-rows: var(--listing-row); align-content: start; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0; column-gap: 18px; }
+.listing-item { appearance: none; display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: var(--listing-row); min-height: 0; line-height: var(--listing-row); padding: 0 10px; border: 0; border-radius: 5px; text-align: left; background: transparent; cursor: pointer; overflow: hidden; white-space: nowrap; font: inherit; font-size: inherit; transition: background var(--fast) var(--ease-out); }
+.listing-item:hover { background: var(--raised); }
+.listing-item:active { background: var(--border); scale: 1; }
+.listing-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.listing-glyph { flex-shrink: 0; width: 1.1em; text-align: center; font-size: .9em; line-height: var(--listing-row); }
+.listing-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listing-item.kind-folder { color: var(--kind-folder); }
+.listing-item.kind-folder .listing-name { font-weight: 600; }
+.listing-item.kind-code { color: var(--kind-code); }
+.listing-item.kind-config { color: var(--kind-config); }
+.listing-item.kind-doc { color: var(--kind-doc); }
+.listing-item.kind-image { color: var(--kind-image); }
+.listing-item.kind-archive { color: var(--kind-archive); }
+.listing-item.kind-exec { color: var(--kind-exec); }
+.listing-item.kind-link { color: var(--kind-link); }
+.listing-item.kind-file { color: var(--kind-file); }
+@media (prefers-reduced-motion: reduce) { .listing-item { transition: none; } }

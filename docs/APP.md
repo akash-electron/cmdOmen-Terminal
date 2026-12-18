@@ -24,13 +24,12 @@ Cmd+F opens terminal search with regex, case, and whole-word modes, highlighted 
 
 Pick the backend and model from the pill next to **Send** in the Ask AI panel: tabs switch backends, the search box filters models (or takes any model name), and ↑/↓/Enter/Tab/Esc work from the keyboard. Choosing a model saves it. The same options live in **Settings → AI**:
 
-- **Auto-detect**: the default. Uses the first installed CLI in this order: `opencode-agentrouter`, Claude Code, OpenCode, Codex, Gemini. If none is installed and an API base URL is set, it uses the API. The pill shows which one it picked, for example *Auto · Claude*.
-- **OpenCode (AgentRouter / XingchiAPI)**: runs `opencode-agentrouter`; a blank model uses `xingchiapi/gpt-6.1-sol`.
+- **Auto-detect**: the default. Uses the first installed CLI in this order: Claude Code, OpenCode, Codex, Gemini. If none is installed and an API base URL is set, it uses the API. The pill shows which one it picked, for example *Auto · Claude*.
 - **OpenCode**, **Claude Code** (`claude -p`, tools off), **Codex CLI** (`codex exec`, read-only sandbox; needs `codex login`), **Gemini CLI**.
 - **Custom CLI**: any command that takes the prompt as its last argument and prints the answer.
-- **OpenAI-compatible API**: any `/v1` endpoint (XingchiAPI, OpenRouter, Ollama). The key is saved in Keychain.
+- **OpenAI-compatible API**: any `/v1` endpoint (OpenRouter, Ollama). The key is saved in Keychain.
 
-CLIs are resolved and run with your login-shell PATH, so Finder launches can find Homebrew, `~/.local/bin` and `~/.opencode/bin` tools (wrappers such as `opencode-agentrouter` that run `opencode` no longer exit 127). Provider errors such as an unsupported model are shown in the panel. The application does not impersonate another client or add client identity headers.
+CLIs are resolved and run with your login-shell PATH, so Finder launches can find Homebrew, `~/.local/bin` and `~/.opencode/bin` tools (wrapper scripts that run `opencode` no longer exit 127). Provider errors such as an unsupported model are shown in the panel. The application does not impersonate another client or add client identity headers.
 
 For an **OpenAI-compatible API**, choose that backend, enter its base URL and model, choose Chat completions or Responses, and save the API key. Keys are stored in macOS Keychain under service `cmdOmen`, account `ai-api-key`; the UI receives only a masked suffix. `CMDOMEN_AI_KEY` overrides Keychain when set in the launch environment. Keys are never written to config or browser storage. **Fetch models** and **Test connection** use the configured backend.
 

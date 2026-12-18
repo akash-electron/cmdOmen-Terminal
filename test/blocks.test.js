@@ -8,7 +8,7 @@ test('command protocol validates base64, UTF-8, lengths, exit codes and duration
   assert.deepEqual(readCommandEvent('exit=1|3400'), { type: 'exit', exitCode: 1, durationMs: 3400 });
   for (const data of ['cmd=bad!', 'cmd=/w==', 'cmd=AA==', 'cmd=', 'exit=256|2', 'exit=1|-1', 'exit=0|999999999999', 'hint=x']) assert.equal(readCommandEvent(data), null, data);
   assert.equal(commandStatus(0, 3400), '✓ 3.4s');
-  assert.equal(commandStatus(1, 3400), '✗ exit 1 · 3.4s');
+  assert.equal(commandStatus(1, 3400), '✗ failed · 3.4s');
 });
 
 test('marker output captures the command region and keeps only the last 200 lines', async () => {

@@ -31,7 +31,7 @@ test('CLI presets parse Claude Code and Codex events and replace stale default c
   assert.equal(claudeEventText({ type: 'result', result: 'OK' }, {}), 'OK');
   assert.equal(codexEventText({ type: 'item.completed', item: { type: 'agent_message', text: 'hi' } }), 'hi');
   assert.equal(codexEventText({ type: 'error', message: 'Reconnecting' }), '');
-  assert.equal(cliCommand({ backend: 'claude-code', cliCommand: 'opencode-agentrouter' }), 'claude');
+  assert.equal(cliCommand({ backend: 'claude-code', cliCommand: 'opencode' }), 'claude');
   assert.equal(cliCommand({ backend: 'claude-code', cliCommand: '/opt/claude' }), '/opt/claude');
   assert.deepEqual(CLI_BACKENDS['claude-code'].args('haiku', 'p').slice(-4), ['--model', 'haiku', '--', 'p']);
   assert.equal(CLI_BACKENDS.codex.args('', 'p').includes('read-only'), true);
@@ -121,7 +121,7 @@ test('HTTP errors redact provider bodies and timeouts/aborts are readable', asyn
 test('CLI backend resolves a fake executable on login PATH, uses argv and JSON events, and cancels children', async () => {
   const tools = join(root, 'bin');
   mkdirSync(tools);
-  const fake = join(tools, 'opencode-agentrouter-fixture');
+  const fake = join(tools, 'opencode-fixture');
   const argvFile = join(root, 'argv.json');
   const pidFile = join(root, 'cli-pid');
   writeFileSync(fake, `#!${process.execPath}\nimport fs from 'node:fs';
@@ -134,7 +134,7 @@ test('CLI backend resolves a fake executable on login PATH, uses argv and JSON e
   process.env.PATH = `${tools}:${process.env.PATH}`;
   process.env.CMDOMEN_TEST_ARGV = argvFile;
   process.env.CMDOMEN_TEST_PID = pidFile;
-  saveConfig({ ai: { backend: 'opencode-agentrouter', cliCommand: 'opencode-agentrouter-fixture', cliArgs: ['--log-level', 'error'], cliModel: 'fixture/model', timeoutMs: 5000 } });
+  saveConfig({ ai: { backend: 'opencode', cliCommand: 'opencode-fixture', cliArgs: ['--log-level', 'error'], cliModel: 'fixture/model', timeoutMs: 5000 } });
   const suggestion = await suggestCommand({ request: 'list files; $(touch SHOULD_NOT_RUN)', cwd: root });
   assert.equal(suggestion.command, 'ls -lh');
   const args = JSON.parse(readFileSync(argvFile, 'utf8'));

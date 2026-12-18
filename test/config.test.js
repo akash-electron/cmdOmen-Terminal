@@ -49,3 +49,12 @@ test('merge ignores prototype keys and wrong types, and settings refuse credenti
   assert.throws(() => saveConfig({ ai: { apiKey: 'secret' } }), /credentials/);
   assert.throws(() => saveConfig({ ai: { headers: { Authorization: 'secret' } } }), /credentials/);
 });
+
+test('a saved AgentRouter / XingchiAPI backend falls back to Auto after its removal', () => {
+  saveConfig({ ai: { backend: 'opencode-agentrouter', cliCommand: 'opencode-agentrouter', cliModel: 'xingchiapi/gpt-6.1-sol' } });
+  const { ai } = loadConfig();
+  assert.equal(ai.backend, 'auto');
+  assert.equal(ai.cliCommand, '');
+  assert.equal(ai.cliModel, '');
+  saveConfig({ ai: { backend: 'auto' } });
+});

@@ -71,7 +71,7 @@ export function createSettings(boot) {
         const swatch = button(theme.name, async () => { config = await window.omen.settings.save({ appearance: { theme: id } }); render('Appearance'); }); swatch.style.background = theme.bg; swatch.style.color = theme.text; swatch.style.borderColor = theme.accent; swatches.append(swatch);
       }
       form.append(swatches);
-      field(form, 'Terminal font', 'appearance', 'fontFamily', { placeholder: 'SF Mono, Menlo, Monaco, monospace' });
+      field(form, 'Terminal font', 'appearance', 'fontFamily', { placeholder: 'JetBrains Mono (default), SF Mono, Menlo…' });
       const row = el('div', 'form-columns');
       field(row, 'Font size', 'appearance', 'fontSize', { type: 'number', min: 9, max: 32 });
       field(row, 'Line height', 'appearance', 'lineHeight', { type: 'number', min: 1, max: 2, step: '0.05' }); form.append(row);
@@ -90,14 +90,13 @@ export function createSettings(boot) {
     if (name === 'AI') {
       // Keep in step with CLI_BACKENDS in lib/ai.js.
       const presets = {
-        'opencode-agentrouter': ['opencode-agentrouter', 'xingchiapi/gpt-6.1-sol', 'OpenCode (AgentRouter / XingchiAPI)', 'provider/model, e.g. xingchiapi/gpt-6.1-sol or agentrouter/gpt-6.2-sol'],
         opencode: ['opencode', '', 'OpenCode', 'provider/model from `opencode models`; blank uses its default'],
         'claude-code': ['claude', '', 'Claude Code', 'sonnet, opus, haiku or a full model id; blank uses its default'],
         codex: ['codex', '', 'Codex CLI', 'Needs `codex login`. Blank uses its default model'],
         gemini: ['gemini', '', 'Gemini CLI', 'Blank uses its default model'],
         custom: ['', '', 'Custom CLI (plain text)', 'The prompt is passed as the last argument; stdout is shown as the answer'],
       };
-      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [['auto', 'Auto-detect (first installed AI CLI)'], ...Object.entries(presets).map(([value, item]) => [value, item[2]]), ['openai', 'OpenAI-compatible API (XingchiAPI, OpenRouter, Ollama…)']] });
+      const backend = field(form, 'Backend', 'ai', 'backend', { choices: [['auto', 'Auto-detect (first installed AI CLI)'], ...Object.entries(presets).map(([value, item]) => [value, item[2]]), ['openai', 'OpenAI-compatible API (OpenRouter, Ollama…)']] });
       const cli = el('div', 'settings-group');
       const command = field(cli, 'CLI command', 'ai', 'cliCommand');
       const cliModel = field(cli, 'CLI model', 'ai', 'cliModel', { help: 'Blank uses the default for this backend.' });

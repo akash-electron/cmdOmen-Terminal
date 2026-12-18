@@ -1,4 +1,8 @@
 import '@xterm/xterm/css/xterm.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/700.css';
+import '@fontsource/jetbrains-mono/400-italic.css';
 import './styles.css';
 import { createWorkspace } from './tabs.js';
 import { createPalette } from './palette.js';
@@ -19,8 +23,9 @@ async function boot() {
   document.documentElement.classList.add(window.omen.platform === 'win32' ? 'platform-win32' : 'platform-darwin');
   if (new URLSearchParams(location.search).has('settings')) { createSettings(initial); return; }
   const root = document.querySelector('#app'); root.className = 'terminal-app';
+  await document.fonts.load('13px "JetBrains Mono"').catch(() => {});
   const app = {
-    home: initial.home, settings: initial.settings, shortcuts: initial.shortcuts, dark: initial.dark, projectRoot: '', error: showError,
+    home: initial.home, settings: initial.settings, shortcuts: initial.shortcuts, dark: initial.dark, accessibility: initial.accessibility, projectRoot: '', error: showError,
     get theme() { return getTheme(this.settings.appearance.theme, this.dark); },
     activePane: () => app.workspace?.activePane(),
     focusPane: (id) => app.workspace.focusPane(id),

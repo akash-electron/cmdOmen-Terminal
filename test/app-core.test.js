@@ -26,6 +26,47 @@ test('app OSC parser validates every protocol payload and UTF-8', () => {
   for (const value of [null, 'prompt=yes', 'path=relative', 'branch=$oops', 'exit=256|1', 'exit=0|9999999999999', 'cmd=@@==', 'cmd=/w==', 'cmd=AA==', 'ai=', 'hint=h|3|2|x', 'hint=h|0|1|x', 'cwd=\x1b[31m', `cwd=${'x'.repeat(121)}`, 'unknown=test', `cmd=${'x'.repeat(33000)}`]) assert.equal(parseOsc(value), null, String(value).slice(0, 80));
 });
 
+test('app OSC list payload round-trips a directory listing card', () => {
+  const listing = {
+    dir: '/Users/akash/project',
+    cols: 3,
+    rows: 2,
+    items: [{ n: 'src', t: 'd' }, { n: 'README.md', t: 'f', s: 1024 }, { n: 'build.sh', t: 'x', s: 12 }, { n: 'link', t: 'l' }],
+  };
+  const wrap = (value) => `list=${Buffer.from(JSON.stringify(value), 'utf8').toString('base64')}`;
+  assert.deepEqual(parseOsc(wrap(listing)), { type: 'list', value: listing });
+  assert.deepEqual(parseOsc(wrap({ ...listing, dir: 'C:\\Users\\Akash', items: [] })).value.dir, 'C:\\Users\\Akash');
+  assert.deepEqual(parseOsc(wrap({ ...listing, dir: '\\\\server\\share', cols: 1, rows: 200 })).value.rows, 200);
+  assert.deepEqual(parseOsc(wrap({ ...listing, dir: '/नमस्ते', items: [{ n: 'नमस्ते.txt', t: 'f', s: 0 }] })).value.items[0].n, 'नमस्ते.txt');
+
+  const bad = [
+    { ...listing, items: [{ n: 'a', t: 'q' }] },
+    { ...listing, items: [{ n: 'a/b', t: 'f' }] },
+    { ...listing, items: [{ n: '', t: 'f' }] },
+    { ...listing, items: [{ n: 'x'.repeat(256), t: 'f' }] },
+    { ...listing, items: [{ n: 'a', t: 'f', s: -1 }] },
+    { ...listing, items: [{ n: 'a', t: 'f', s: 1.5 }] },
+    { ...listing, items: 'nope' },
+    { ...listing, items: Array.from({ length: 401 }, (_, i) => ({ n: `f${i}`, t: 'f' })) },
+    { ...listing, rows: 0 },
+    { ...listing, rows: 201 },
+    { ...listing, cols: 0 },
+    { ...listing, cols: 41 },
+    { ...listing, cols: '3' },
+    { ...listing, dir: 'relative/dir' },
+    { ...listing, dir: '' },
+    { ...listing, dir: `/${'x'.repeat(4096)}` },
+    { ...listing, dir: '/tmp/\x07bell' },
+    null,
+  ];
+  for (const value of bad) assert.equal(parseOsc(wrap(value)), null, JSON.stringify(value).slice(0, 80));
+  assert.equal(parseOsc(`list=${Buffer.from('{oops', 'utf8').toString('base64')}`), null);
+  assert.equal(parseOsc('list=not base64!'), null);
+  assert.equal(parseOsc('list='), null);
+  assert.equal(parseOsc(`list=${'A'.repeat(32004)}`), null);
+  assert.equal(parseOsc(`list=${'A'.repeat(32000)}`), null);
+});
+
 test('app OSC scanner survives every split, BEL, unrelated output and oversized data', () => {
   const sequence = 'hi\x1b]6977;prompt=on\x1b\\more\x1b]6977;exit=0|5\x07';
   for (let i = 0; i <= sequence.length; i++) {

@@ -67,14 +67,16 @@ app.whenReady().then(async () => {
   } else if (doubleClickAction === 'minimize') { await until(() => win.isMinimized(), 'titlebar double-click minimize'); win.restore(); }
   console.log(`PASS: titlebar double-click IPC follows macOS preference (${doubleClickAction})`);
   const project = fileURLToPath(new URL('../', import.meta.url));
-  await run('alias ls ll; print -r -- "LSCOLORS=$LSCOLORS"');
+  await run('whence -w ls; alias ll; print -r -- "LSCOLORS=$LSCOLORS"');
   const aliasText = await evaluate('(()=>{const b=window.__omenSmoke.activePane().term.buffer.active;let t="";for(let i=0;i<b.length;i++)t+=b.getLine(i).translateToString(true)+"\\n";return t})()');
-  assert.match(aliasText, /ls='ls (?:-GF|--color=auto -F)'/, 'ls shows colours and type markers by default');
-  assert.match(aliasText, /ll='ls -lh'/);
+  assert.match(aliasText, /ls: function/, 'ls draws a listing card in the app');
+  assert.match(aliasText, /ll='command ls (?:-GF|--color=auto -F) -lh'/);
   assert.match(aliasText, /LSCOLORS=ExGxFxdxCxegedabagacad/);
   await evaluate('window.__omenSmoke.activePane().term.clear()');
-  console.log('PASS: ls colours and ll/la shortcuts are set up when the user has none');
+  console.log('PASS: ls card and ll/la shortcuts are set up when the user has none');
   await run(`cd ${shellQuote(project)}; echo hi; ls`);
+  await until(() => evaluate('[...document.querySelectorAll(".listing-item.kind-folder")].some(n=>n.textContent.includes("app/"))'), 'ls listing card with folders');
+  console.log('PASS: ls in the app draws a coloured listing card');
   await until(() => evaluate('window.__omenSmoke.activePane().git?.repository'), 'Git context');
   await until(() => evaluate('document.querySelector(".metric-title > span:last-child")?.textContent !== "—"'), 'system metrics');
   await until(() => evaluate('[...document.querySelectorAll(".metric-detail")].every(n=>/used/.test(n.textContent))'), 'used/free stats details');
@@ -136,8 +138,8 @@ app.whenReady().then(async () => {
   await capture(win, 'ai-empty');
   await evaluate('document.querySelector(".model-pill").click()');
   await until(() => evaluate('document.querySelectorAll(".model-option").length===3'), 'API model list in picker');
-  await evaluate('[...document.querySelectorAll(".model-tabs button")].find(b=>b.textContent==="XingchiAPI").click()');
-  await until(() => evaluate('!document.querySelector(".model-empty.shimmer-text")'), 'XingchiAPI tab load');
+  await evaluate('[...document.querySelectorAll(".model-tabs button")].find(b=>b.textContent==="Codex").click()');
+  await until(() => evaluate('!document.querySelector(".model-empty.shimmer-text")'), 'Codex tab load');
   await evaluate('[...document.querySelectorAll(".model-tabs button")].find(b=>b.textContent==="Claude").click()');
   await until(() => evaluate('[...document.querySelectorAll(".model-name")].some(n=>n.textContent==="opus")'), 'Claude model list');
   await capture(win, 'model-picker');

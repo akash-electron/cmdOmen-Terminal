@@ -33,7 +33,7 @@ What you get:
 - **Edit like a text field.** Cmd+←/→ jumps to the start or end of your input, and Option+←/→ moves by word. Cmd+Backspace deletes everything before the cursor. Shift+Enter starts a new line, and clicking in your input moves the cursor there.
 - **Safe multi-line paste.** A 60-line paste becomes one `[60 lines pasted]` chip. Press Enter to review it, Backspace to remove it, or Ctrl+G to discard it.
 - **AI that asks first.** Type `# find big files here` and get a command you can review before running. Cmd+I opens a chat that can see your folder, branch, last command or selected text. Enter sends and Shift+Enter adds a line. While an answer streams, an animated indicator shows the elapsed time, and Esc stops it. Agent mode (**Do it**) proposes a plan, and every step needs your **Run**.
-- **Pick your AI and model in the chat.** By default it uses the first AI CLI you already have installed (**Auto**). The model pill under the message box switches between opencode-agentrouter (including XingchiAPI models), opencode, Claude Code, Codex, Gemini CLI, a custom CLI or any OpenAI-compatible API. You can search the models each one offers or type a model name.
+- **Pick your AI and model in the chat.** By default it uses the first AI CLI you already have installed (**Auto**). The model pill under the message box switches between Claude Code, opencode, Codex, Gemini CLI, a custom CLI or any OpenAI-compatible API. You can search the models each one offers or type a model name.
 - **Project context.** The right sidebar shows Git status (branch, ahead/behind, changed files) and live CPU, memory and disk charts. A Tasks tab lists your npm, Make, just, Cargo, Go, Python and Compose tasks, with a to-do list for each project.
 - **Built for macOS.** The app has a native menu bar, Cmd+F search, a Cmd+K palette, six themes, light/dark following the system, font zoom and an optional drop-down Quake window. It also shows notifications when long commands finish, and its animations follow Reduce Motion.
 
@@ -51,21 +51,20 @@ The Windows build is an early beta for 64-bit Windows 10 and 11. It is built on 
 
 Features added:
 
-- **AI auto-detect** is the new default. cmdOmen uses the first AI CLI you have installed (opencode-agentrouter, Claude Code, opencode, Codex, then Gemini CLI), or your configured API. The model picker shows which one it chose.
+- **AI auto-detect** is the new default. cmdOmen uses the first AI CLI you have installed (Claude Code, opencode, Codex, then Gemini CLI), or your configured API. The model picker shows which one it chose.
 - **Edit to-dos in place** with the pencil button, a double-click, Enter or F2. Enter or clicking away saves, and Esc cancels. From the terminal, run `todo edit <n> <text>`.
 - **Stats show real numbers.** Next to each percentage you see used, free and total, for example `12.7 GB used · 3.3 GB free of 16.0 GB`.
 - **Colourful `ls`** with type markers, plus `ll` and `la` shortcuts.
 
 Bug fixes:
 
-- AI no longer fails on Macs without opencode-agentrouter. The old default assumed it was installed; Auto picks whatever you have.
 - To-do list refresh no longer breaks while a to-do is being edited.
 
 ### [v0.6.0-beta.2](https://github.com/akash-electron/cmdOmen-Terminal/releases/tag/v0.6.0-beta.2)
 
 Features added:
 
-- Choose the AI backend and model from the chat: opencode-agentrouter (XingchiAPI models), opencode, Claude Code, Codex, Gemini CLI, a custom CLI or an OpenAI-compatible API.
+- Choose the AI backend and model from the chat: Claude Code, opencode, Codex, Gemini CLI, a custom CLI or an OpenAI-compatible API.
 - Enter sends and Shift+Enter adds a line. An animated indicator shows the elapsed time, and Esc stops an answer.
 - New app icon.
 
@@ -217,7 +216,7 @@ cmdOmen ai setup
 cmdOmen ai status
 ```
 
-The default backend is **auto**: CmdOmen uses the first CLI it finds in this order: `opencode-agentrouter`, `claude-code` (Claude Code), `opencode`, `codex`, `gemini`. If none is installed and an API base URL is set, it uses that API. `cmdOmen ai status` shows which one it picked. You can also choose a backend yourself: `opencode-agentrouter`, `opencode`, `claude-code`, `codex`, `gemini`, `custom` or `openai`. In the Mac app you can also switch backend and model from the chat's model picker. Install and sign in to the CLI you choose first. For opencode-agentrouter, CmdOmen uses its own provider/model configuration through `opencode-agentrouter run --format json`. Leave the model blank in setup to keep the CLI's configured model, or enter its `provider/model#variant` identifier. CmdOmen resolves the CLI through your login shell PATH so it also works from the Mac app. It does not add client identity headers or change the provider configuration.
+The default backend is **auto**: CmdOmen uses the first CLI it finds in this order: `claude-code` (Claude Code), `opencode`, `codex`, `gemini`. If none is installed and an API base URL is set, it uses that API. `cmdOmen ai status` shows which one it picked. You can also choose a backend yourself: `opencode`, `claude-code`, `codex`, `gemini`, `custom` or `openai`. In the Mac app you can also switch backend and model from the chat's model picker. Install and sign in to the CLI you choose first. For opencode, CmdOmen uses its own provider/model configuration through `opencode run --format json`. Leave the model blank in setup to keep the CLI's configured model, or enter its `provider/model#variant` identifier. CmdOmen resolves the CLI through your login shell PATH so it also works from the Mac app. It does not add client identity headers or change the provider configuration.
 
 Choose **openai** in setup for an OpenAI-compatible HTTP endpoint. Enter its base URL (for example `http://localhost:8080/v1`), model and API type: `chat` for `/chat/completions`, or `responses` for `/responses`. On macOS the hidden API key input saves to Keychain (service `cmdOmen`, account `ai-api-key`). `CMDOMEN_AI_KEY` overrides Keychain; Linux uses this environment variable. Keep keys out of config files and command arguments.
 

@@ -26,6 +26,8 @@ const paths = {
   play: 'm8 5 11 7-11 7Z', copy: 'M8 8h13v13H8ZM16 8V3H3v13h5', arrow: 'M5 12h14m-6-6 6 6-6 6',
   check: 'm5 12 4 4L19 6', pencil: 'M4 20h4L19 9l-4-4L4 16ZM13 7l4 4', stop: 'M6 6h12v12H6Z', image: 'M3 3h18v18H3ZM3 17l6-6 5 5 3-3 4 4M16 7h1',
   link: 'm10 14 4-4M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
+  folder: 'M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z',
+  file: 'M6 3h8l4 4v14H6ZM14 3v4h4',
 };
 
 export function icon(name) {

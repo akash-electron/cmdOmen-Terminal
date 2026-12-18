@@ -1,5 +1,5 @@
 # cmdOmen PowerShell integration (Windows). Speaks the same OSC 6977 protocol as
-# integration.zsh: exit, path, cwd, branch, prompt, cmd, ai, clear.
+# integration.zsh: exit, path, cwd, branch, prompt, cmd, ai, clear, list.
 # Works on Windows PowerShell 5.1 (PSReadLine 2.0) and PowerShell 7. Never throws.
 if ($env:CMDOMEN_SESSION -ne '1') { return }
 
@@ -101,3 +101,96 @@ try {
   # cmdOmen sends Ctrl+W for Ctrl+Backspace.
   Set-PSReadLineKeyHandler -Chord 'Ctrl+w' -Function BackwardKillWord
 } catch { }
+
+# Directory listing card: for a plain directory request in a cmdOmen terminal,
+# ls/dir/gci emit the listing as OSC 6977 (so the app can draw a card) and then
+# print the same rows as plain text. Any other use goes straight to Get-ChildItem.
+if ($env:TERM_PROGRAM -eq 'cmdOmen' -and $env:CMDOMEN_LS_CARDS -ne '0') {
+  function global:CmdOmen-List {
+    try {
+      if ($MyInvocation.PipelinePosition -lt $MyInvocation.PipelineLength) { Get-ChildItem @args; return }
+      $force = $false
+      $operands = @()
+      foreach ($arg in $args) {
+        if ($arg -is [string] -and $arg -eq '-Force') { $force = $true; continue }
+        if ($arg -is [string] -and $arg.Length -gt 0 -and -not $arg.StartsWith('-')) { $operands += $arg; continue }
+        Get-ChildItem @args
+        return
+      }
+      if ($operands.Count -gt 1) { Get-ChildItem @args; return }
+      $dir = if ($operands.Count -eq 1) { $operands[0] } else { '.' }
+      if (-not (Test-Path -LiteralPath $dir -PathType Container)) { Get-ChildItem @args; return }
+
+      $full = (Resolve-Path -LiteralPath $dir).ProviderPath
+      if ($full -match '[\x00-\x1f\x7f-\x9f]') { Get-ChildItem @args; return }
+      $entries = @(Get-ChildItem -LiteralPath $full -Force:$force -ErrorAction Stop)
+      if ($entries.Count -gt 400) { Get-ChildItem @args; return }
+
+      $folders = New-Object System.Collections.ArrayList
+      $others = New-Object System.Collections.ArrayList
+      foreach ($entry in $entries) {
+        if ($entry.Name -match '[\x00-\x1f\x7f-\x9f]') { Get-ChildItem @args; return }
+        $t = 'f'
+        if ($entry.PSIsContainer) { $t = 'd' }
+        elseif (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $t = 'l' }
+        elseif (@('.exe', '.cmd', '.bat', '.ps1') -contains [string]$entry.Extension) { $t = 'x' }
+        $item = [ordered]@{ n = [string]$entry.Name; t = $t }
+        if ($t -eq 'f' -or $t -eq 'x') { $item['s'] = [long]$entry.Length }
+        $object = [pscustomobject]$item
+        if ($t -eq 'd') { [void]$folders.Add($object) } else { [void]$others.Add($object) }
+      }
+      $ordered = @()
+      $ordered += @($folders | Sort-Object @{ Expression = { $_.n.ToLowerInvariant() } })
+      $ordered += @($others | Sort-Object @{ Expression = { $_.n.ToLowerInvariant() } })
+      $count = $ordered.Count
+
+      $longest = 0
+      foreach ($item in $ordered) {
+        $length = $item.n.Length
+        if ($item.t -eq 'd') { $length++ }
+        if ($length -gt $longest) { $longest = $length }
+      }
+      $width = [Math]::Max(1, [Math]::Min(36, $longest + 6))
+      $windowWidth = 80
+      try { $windowWidth = [int]$Host.UI.RawUI.WindowSize.Width } catch { }
+      if ($windowWidth -lt 1) { $windowWidth = 80 }
+      $cols = [Math]::Max(1, [Math]::Min(40, [int][Math]::Floor($windowWidth / $width)))
+      $body = 0
+      if ($count -gt 0) { $body = [int][Math]::Ceiling($count / [double]$cols) }
+      $rows = $body + 2
+
+      $json = New-Object System.Text.StringBuilder
+      [void]$json.Append('{"dir":"').Append($full.Replace('\', '\\').Replace('"', '\"')).Append('","cols":').Append($cols).Append(',"rows":').Append($rows).Append(',"items":[')
+      $first = $true
+      foreach ($item in $ordered) {
+        if (-not $first) { [void]$json.Append(',') }
+        $first = $false
+        [void]$json.Append('{"n":"').Append($item.n.Replace('\', '\\').Replace('"', '\"')).Append('","t":"').Append($item.t).Append('"')
+        if ($item.t -eq 'f' -or $item.t -eq 'x') { [void]$json.Append(',"s":').Append($item.s) }
+        [void]$json.Append('}')
+      }
+      [void]$json.Append(']}')
+      $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json.ToString()))
+      if ($encoded.Length -eq 0 -or $encoded.Length -gt 32000) { Get-ChildItem @args; return }
+      Write-CmdOmenOsc 'list' $encoded
+
+      $header = 'Empty folder'
+      if ($count -gt 0) {
+        $folderCount = $folders.Count
+        $fileCount = $others.Count
+        $header = "$folderCount folder$(if ($folderCount -ne 1) { 's' }), $fileCount file$(if ($fileCount -ne 1) { 's' })"
+      }
+      Write-Host $header
+      # The app draws the names on its card; empty rows reserve its space and
+      # never re-wrap when the pane narrows. Pipelines still get Get-ChildItem.
+      for ($row = 0; $row -lt $body; $row++) { Write-Host '' }
+      Write-Host ''
+    } catch {
+      try { Get-ChildItem @args } catch { }
+    }
+  }
+  Remove-Item Alias:ls,Alias:dir,Alias:gci -Force -ErrorAction SilentlyContinue
+  Set-Alias -Name ls -Value CmdOmen-List -Scope Global -Option AllScope -Force
+  Set-Alias -Name dir -Value CmdOmen-List -Scope Global -Option AllScope -Force
+  Set-Alias -Name gci -Value CmdOmen-List -Scope Global -Option AllScope -Force
+}

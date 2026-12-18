@@ -1,14 +1,43 @@
 const control = /[\x00-\x1f\x7f-\x9f]/u;
 const maxPayload = 32768;
+const windowsPath = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/;
+const listingTypes = ['d', 'f', 'x', 'l'];
 
-function decode(value) {
-  if (!value || value.length > 24000 || value.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return null;
+function decode(value, maxText = 12000, maxEncoded = 24000) {
+  if (!value || value.length > maxEncoded || value.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return null;
   try {
     const bytes = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-    if (!text.trim() || text.length > 12000 || /[\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(text)) return null;
+    if (!text.trim() || text.length > maxText || /[\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(text)) return null;
     return text;
   } catch { return null; }
+}
+
+// A directory listing card: { dir, cols, rows, items: [{ n, t, s? }] }. The shell
+// owns the layout, so the renderer only draws what it is given. Anything that
+// does not match the shape exactly is dropped instead of half-rendered.
+export function parseListing(object) {
+  if (!object || typeof object !== 'object' || Array.isArray(object)) return null;
+  const { dir, cols, rows, items } = object;
+  if (typeof dir !== 'string' || !dir || dir.length > 4096 || control.test(dir)) return null;
+  if (!dir.startsWith('/') && !windowsPath.test(dir)) return null;
+  if (!Number.isInteger(cols) || cols < 1 || cols > 40) return null;
+  if (!Number.isInteger(rows) || rows < 1 || rows > 200) return null;
+  if (!Array.isArray(items) || items.length > 400) return null;
+  const clean = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const { n, t, s } = item;
+    if (typeof n !== 'string' || !n.length || n.length > 255 || control.test(n) || n.includes('/')) return null;
+    if (!listingTypes.includes(t)) return null;
+    const entry = { n, t };
+    if (s !== undefined) {
+      if (!Number.isSafeInteger(s) || s < 0) return null;
+      entry.s = s;
+    }
+    clean.push(entry);
+  }
+  return { dir, cols, rows, items: clean };
 }
 
 export function parseOsc(payload) {
@@ -21,9 +50,18 @@ export function parseOsc(payload) {
   if (type === 'paste' && /^on\|[1-9]\d{0,5}$/.test(value)) return { type, value: true, lines: Number(value.slice(3)) };
   if (type === 'clear' && value === 'output') return { type, value };
   if (type === 'cwd' && value.length <= 120) return { type, value };
-  if (type === 'path' && (/^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/.test(value) || value.startsWith('/')) && value.length <= 4096) return { type, value };
+  if (type === 'path' && (windowsPath.test(value) || value.startsWith('/')) && value.length <= 4096) return { type, value };
   if (type === 'branch' && /^[a-zA-Z0-9._/-]{0,24}$/.test(value)) return { type, value };
   if (type === 'ai' && value === 'done') return { type, value: null };
+  if (type === 'list') {
+    if (value.length > 32000) return null;
+    const decoded = decode(value, 24000, 32000);
+    if (decoded === null) return null;
+    let object;
+    try { object = JSON.parse(decoded); } catch { return null; }
+    const listing = parseListing(object);
+    return listing === null ? null : { type: 'list', value: listing };
+  }
   if (type === 'cmd' || type === 'ai') {
     const decoded = decode(value);
     return decoded === null ? null : { type, value: decoded };

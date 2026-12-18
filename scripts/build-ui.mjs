@@ -10,6 +10,8 @@ await build({
   format: 'iife',
   target: 'chrome130',
   minify: true,
+  loader: { '.woff2': 'file', '.woff': 'file' },
+  assetNames: 'fonts/[name]-[hash]',
   legalComments: 'eof',
   logLevel: 'info',
 });

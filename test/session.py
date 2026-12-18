@@ -449,7 +449,7 @@ def ai_tasks_workspace(home, cwd):
         "else: answer='fixture answer\\n'*60+'tail-of-answer'\n"
         "print(json.dumps({'type':'text','part':{'text':answer}}),flush=True)\n")
     fake.chmod(0o700)
-    (settings / "config.json").write_text(json.dumps({"ai": {"cliCommand": str(fake)}}))
+    (settings / "config.json").write_text(json.dumps({"ai": {"backend": "opencode", "cliCommand": str(fake)}}))
     env = {"XDG_CONFIG_HOME": str(settings.parent), "NO_COLOR": "1"}
     (cwd / "Makefile").write_text('fixture:\n\t@touch "$(HOME)/task-executed"\n')
     for mode in ((), ("--plain",)):
@@ -458,7 +458,6 @@ def ai_tasks_workspace(home, cwd):
         with Terminal(home, cwd, "--private", "--no-stats", *mode, extra_env=env) as shell:
             shell.expect(PROMPT)
             shell.send(b"# list big files here\r")
-            shell.expect(rb"asking AI")
             shell.expect(rb"echo reviewed-command; : >")
             assert not executed.exists(), "AI command ran before review"
             shell.send(b"\r")
@@ -468,8 +467,12 @@ def ai_tasks_workspace(home, cwd):
                 shell.read(0.05)
             assert executed.exists()
             (home / "ai-slow").touch()
+            (home / "ai-pid").unlink(missing_ok=True)
             shell.send(b"# cancel request\r")
-            shell.expect(rb"asking AI")
+            deadline = time.monotonic() + 5
+            while not (home / "ai-pid").exists() and time.monotonic() < deadline:
+                shell.read(0.05)
+            assert (home / "ai-pid").exists(), "AI request did not start"
             shell.send(b"\x03")
             shell.expect(rb"AI request cancelled")
             (home / "ai-slow").unlink()
@@ -521,7 +524,7 @@ def ai_tasks_workspace(home, cwd):
         shell.send(b"\x1b")
         shell.expect(rb"Ready for input")
         shell.send(b"sleep 2.1; false\r")
-        shell.expect("✗ exit 1 · 2.".encode(), timeout=5)
+        shell.expect("✗ failed · 2.".encode(), timeout=5)
         shell.send(b":\r")
         shell.expect(rb"Try cd, git, or gh")
         shell.exit()
@@ -713,8 +716,8 @@ def editing_session(home, cwd):
         shell.expect(CLEAR_ROW + rb"kept")
 
         shell.send(b"cmdomen-fixture-missing\r")
-        shell.expect_frame_updates(rb"38;5;210;48;5;234mzsh: command not found: cmdomen-fixture-missing",
-                                   rb"38;5;210;48;5;234m\[exit 127\]")
+        shell.expect_frame_updates("38;5;210;48;5;234m✗ Command not found:".encode(),
+                                   "38;5;210;48;5;234m❯".encode())
         shell.exit()
     print("ok: directory launch, drag-to-copy, safe multiline review and red errors")
 
