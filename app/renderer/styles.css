@@ -281,6 +281,29 @@ dialog::backdrop { background: #0005; }
 .settings-body > h2 { font-size: 24px; font-weight: 500; letter-spacing: -.5px; margin-bottom: 8px; }
 .settings-description { margin-bottom: 28px; font-size: 13px; }
 .settings-form { max-width: 590px; display: flex; flex-direction: column; gap: 20px; }
+.about-card { display: flex; flex-direction: column; gap: 14px; padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.about-card > p { margin: 0; line-height: 1.6; }
+.about-head { display: flex; align-items: center; gap: 14px; }
+.about-logo { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 13px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.about-logo svg { width: 26px; height: 26px; }
+.about-title h3 { margin: 0 0 2px; font-size: 18px; }
+.about-title span { font-size: 12px; }
+.about-credit { font-size: 13px; padding-top: 12px; border-top: 1px solid var(--border); }
+.about-heart { color: #ff4d6d; display: inline-block; animation: about-beat 1.6s var(--ease-out) infinite; }
+.about-credit strong { color: var(--accent); letter-spacing: .02em; }
+@keyframes about-beat { 0%, 60%, 100% { transform: scale(1); } 15% { transform: scale(1.25); } 30% { transform: scale(1.05); } 45% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .about-heart { animation: none; } }
+.about-subhead { margin: 6px 0 -8px; font-size: 12px; letter-spacing: .02em; color: var(--muted, inherit); opacity: .75; }
+.about-links { display: flex; flex-direction: column; gap: 8px; }
+.about-link { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); text-align: left; transition: border-color var(--fast), transform var(--fast); }
+.about-link:hover { border-color: var(--accent); transform: translateY(-1px); }
+.about-link svg { width: 18px; height: 18px; flex: none; }
+.about-link.instagram > svg:first-child { color: #e1306c; }
+.about-link.linkedin > svg:first-child { color: #3b8fd9; }
+.about-link.github > svg:first-child { color: var(--text); }
+.about-site { font-weight: 600; }
+.about-handle { flex: 1; font-size: 12px; }
+.about-link > svg:last-child { opacity: .5; }
 .settings-form > p { line-height: 1.7; }
 .settings-form > button { align-self: flex-start; background: var(--surface); border: 1px solid var(--border); }
 .settings-group { display: flex; flex-direction: column; gap: 20px; }

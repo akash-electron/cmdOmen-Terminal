@@ -43,7 +43,7 @@ export function createSettings(boot) {
     body.replaceChildren(el('h2', '', name));
     const form = el('form', 'settings-form');
     const description = {
-      General: 'Make the workspace feel like home.', Appearance: 'A calm canvas for the work in front of you.', Terminal: 'The small details of a good shell.', AI: 'Your assistant, with your own provider.', Shortcuts: 'Keep your hands on the keyboard.', Privacy: window.omen.platform === 'win32' ? 'Choose what cmdOmen remembers on Windows.' : 'Choose what this Mac remembers.',
+      General: 'Make the workspace feel like home.', Appearance: 'A calm canvas for the work in front of you.', Terminal: 'The small details of a good shell.', AI: 'Your assistant, with your own provider.', Shortcuts: 'Keep your hands on the keyboard.', About: 'The terminal, and the person who builds it.', Privacy: window.omen.platform === 'win32' ? 'Choose what cmdOmen remembers on Windows.' : 'Choose what this Mac remembers.',
     };
     body.append(el('p', 'settings-description muted', description[name]), form);
     if (name === 'General') {
@@ -145,12 +145,32 @@ export function createSettings(boot) {
       form.append(button('Clear saved session', async () => { if (await window.omen.app.confirm({ message: 'Clear the saved workspace layout?' })) { await window.omen.app.clearSession(); status.textContent = 'Saved session cleared'; } }));
       form.append(button('Clear AI history', async () => { await window.omen.app.clearAI(); status.textContent = 'AI history cleared'; }));
     }
-    if (!['Shortcuts', 'Privacy'].includes(name)) {
+    if (name === 'About') {
+      const card = el('section', 'about-card');
+      const logo = el('div', 'about-logo'); logo.append(icon('omen'));
+      const title = el('div', 'about-title'); title.append(el('h3', '', 'cmdOmen'), el('span', 'muted', `Version ${boot.version}`));
+      const head = el('div', 'about-head'); head.append(logo, title);
+      const credit = el('p', 'about-credit');
+      credit.append('Made with ', el('span', 'about-heart', '❤'), ' · Built by ', el('strong', '', 'E l e c T r o N'));
+      card.append(head, el('p', 'muted', 'An AI terminal that shows your work clearly: folders as folders, errors in plain words, and help one keystroke away.'), credit);
+      const links = el('div', 'about-links');
+      for (const [glyph, site, handle, url] of [
+        ['instagram', 'Instagram', '@dev_electron', 'https://instagram.com/dev_electron'],
+        ['linkedin', 'LinkedIn', 'akash-electron', 'https://www.linkedin.com/in/akash-electron/'],
+        ['github', 'GitHub', 'akash-electron', 'https://github.com/akash-electron'],
+      ]) {
+        const link = button(site, () => window.omen.app.openLink({ url }), { className: `about-link ${glyph}`, title: url });
+        link.replaceChildren(icon(glyph), el('span', 'about-site', site), el('span', 'about-handle muted', handle), icon('arrow'));
+        links.append(link);
+      }
+      form.append(card, el('h4', 'about-subhead', 'FIND E l e c T r o N'), links);
+    }
+    if (!['Shortcuts', 'Privacy', 'About'].includes(name)) {
       const actions = el('div', 'settings-actions'); actions.append(button('Save changes', () => save(form), { className: 'primary' })); form.append(actions);
     }
     form.addEventListener('submit', (event) => { event.preventDefault(); save(form).catch(showError); }); body.append(status);
   }
-  for (const name of ['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy']) sidebar.append(button(name, () => render(name)));
+  for (const name of ['General', 'Appearance', 'Terminal', 'AI', 'Shortcuts', 'Privacy', 'About']) sidebar.append(button(name, () => render(name)));
   sidebar.append(el('span', 'settings-version muted', `cmdOmen ${boot.version}`));
   window.omen.settings.onChange((next) => { config = next; applyTheme(getTheme(config.appearance.theme, boot.dark), config.appearance.opacity); });
   window.omen.app.onTheme((dark) => { boot.dark = dark; applyTheme(getTheme(config.appearance.theme, dark), config.appearance.opacity); });

@@ -1,6 +1,6 @@
 {
   "name": "cmdomen",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "A PowerShell terminal for Windows and zsh terminal for macOS: a native Electron app with command blocks, review-first AI help, project tasks and live Git & system stats.",
   "type": "module",
   "main": "app/main.js",
