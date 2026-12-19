@@ -14,7 +14,6 @@ export function keyLabel(action) {
 }
 
 const paths = {
-  omen: 'M12 2 22 12 12 22 2 12Z M12 8 16 12 12 16 8 12Z',
   plus: 'M12 5v14M5 12h14', close: 'm6 6 12 12M18 6 6 18', terminal: 'm5 6 5 6-5 6M13 18h6',
   branch: 'M6 4v12a3 3 0 0 0 6 0v-3a5 5 0 0 1 5-5M4 4h4M15 6l2 2-2 2',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
@@ -34,7 +33,27 @@ const paths = {
   github: 'M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 3.5c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4M9 18c-4.51 2-5-2-7-2',
 };
 
+// The cmdOmen mark on a 64×64 grid: a rounded diamond around ">" and "_"
+// (same shapes as scripts/make-icon.mjs).
+const MARK = [
+  ['rect', { x: 11, y: 11, width: 42, height: 42, rx: 8.5, transform: 'rotate(45 32 32)', fill: 'none', stroke: 'currentColor', 'stroke-width': 3.8 }],
+  ['path', { d: 'M24.5 18 39.5 26 24.5 34V29.2L31.4 26 24.5 22.8Z', fill: 'currentColor' }],
+  ['rect', { x: 24.5, y: 38.5, width: 15, height: 3.8, rx: 1.9, fill: 'currentColor' }],
+];
+
+function markIcon() {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  node.setAttribute('viewBox', '0 0 64 64'); node.setAttribute('aria-hidden', 'true'); node.classList.add('omen-mark');
+  for (const [tag, attributes] of MARK) {
+    const shape = document.createElementNS(node.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attributes)) shape.setAttribute(key, String(value));
+    node.append(shape);
+  }
+  return node;
+}
+
 export function icon(name) {
+  if (name === 'omen') return markIcon();
   const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   node.setAttribute('viewBox', '0 0 24 24'); node.setAttribute('fill', 'none'); node.setAttribute('stroke', 'currentColor'); node.setAttribute('stroke-width', '1.5'); node.setAttribute('stroke-linecap', 'round'); node.setAttribute('stroke-linejoin', 'round'); node.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS(node.namespaceURI, 'path'); path.setAttribute('d', paths[name] || paths.terminal); node.append(path);
