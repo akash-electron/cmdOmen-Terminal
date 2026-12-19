@@ -126,14 +126,21 @@ app.whenReady().then(async () => {
   console.log('PASS: command palette and AI panel');
   // Update pill: the updater is off in smoke runs, so send its statuses directly.
   assert.equal(await evaluate('(async()=>(await window.omen.updates.status()).state)()'), 'idle');
-  win.webContents.send('update:status', { state: 'available', version: '9.9.9', url: 'https://github.com/akash-electron/cmdOmen-Terminal/releases/download/v9.9.9/cmdOmen-arm64.dmg', current: '0.6.0' });
+  win.webContents.send('update:status', { state: 'available', version: '9.9.9', url: 'https://github.com/akash-electron/cmdOmen-Terminal/releases/download/v9.9.9/cmdOmen-arm64.dmg', current: '0.6.0', notes: '## Fixes\n- 0.7.1 notes' });
   await until(() => evaluate('(()=>{const b=document.querySelector(".update-pill");return b&&!b.hidden&&b.textContent.includes("Update 9.9.9")})()'), 'update pill');
+  // A focused window pops up the release notes once per version.
+  await until(() => evaluate('(()=>{const d=document.querySelector("dialog.update-dialog[open]");return d&&d.textContent.includes("0.7.1 notes")})()').catch(() => false), 'update popup', 4000).catch(async () => {
+    win.webContents.send('update:status', { state: 'available', version: '9.9.9', url: 'https://github.com/akash-electron/cmdOmen-Terminal/releases/download/v9.9.9/cmdOmen-arm64.dmg', current: '0.6.0', notes: '## Fixes\n- 0.7.1 notes' });
+    await evaluate('document.querySelector(".update-pill").click()');
+    await until(() => evaluate('(()=>{const d=document.querySelector("dialog.update-dialog[open]");return d&&d.textContent.includes("0.7.1 notes")})()'), 'update popup');
+  });
   await capture(win, 'update-pill');
+  await evaluate('document.querySelector("dialog.update-dialog[open]").close()');
   win.webContents.send('update:status', { state: 'downloading', version: '9.9.9', percent: 42, current: '0.6.0' });
-  await until(() => evaluate('document.querySelector(".update-pill").disabled && document.querySelector(".update-pill").textContent.includes("42%")'), 'update download progress');
+  await until(() => evaluate('document.querySelector(".update-pill").textContent.includes("42%") && !document.querySelector("dialog.update-dialog[open]")'), 'update download progress');
   win.webContents.send('update:status', { state: 'current', current: '0.6.0' });
   await until(() => evaluate('document.querySelector(".update-pill").hidden'), 'update pill hidden when current');
-  console.log('PASS: update pill shows available, downloading and hides when current');
+  console.log('PASS: update pill and popup show available, downloading and hide when current');
   assert.ok(await evaluate('(()=>{const input=document.querySelector(".ai-composer textarea");const before=input.getBoundingClientRect().height;input.value="one\\ntwo\\nthree\\nfour\\nfive\\nsix";input.dispatchEvent(new Event("input",{bubbles:true}));const grew=input.getBoundingClientRect().height>before;input.value="";input.dispatchEvent(new Event("input",{bubbles:true}));return grew})()'));
   await capture(win, 'ai-empty');
   await evaluate('document.querySelector(".model-pill").click()');

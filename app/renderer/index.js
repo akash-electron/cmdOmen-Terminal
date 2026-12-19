@@ -12,6 +12,7 @@ import { createStatsPanel } from './stats-panel.js';
 import { createSettings } from './settings.js';
 import { getTheme, applyTheme } from './themes.js';
 import { el, showError, dialogForm } from './dom.js';
+import { showUpdateDialog } from './update-dialog.js';
 import { destructiveCommand } from './safety.js';
 import { shellQuote } from '../platform.js';
 import { windowsShortcut } from './editing.js';
@@ -148,6 +149,7 @@ async function boot() {
   // A development-only handle gives the smoke runner real UI actions without
   // adding another privileged IPC channel or shipping a remote debug port.
   if (initial.smoke) window.__omenSmoke = app;
+  if (initial.whatsNew) setTimeout(() => showUpdateDialog({ state: 'installed', ...initial.whatsNew, current: initial.whatsNew.version }), 700);
 }
 
 boot().catch((error) => { document.querySelector('#app').append(el('div', 'startup-error', `cmdOmen could not start: ${error.message}`)); showError(error); });

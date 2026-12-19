@@ -16,7 +16,7 @@ import { destructiveCommand } from './renderer/safety.js';
 import { createSampler } from '../lib/metrics.js';
 import { titlebarAction } from './renderer/titlebar.js';
 import { windowsLaunch } from '../lib/ai.js';
-import { createUpdater } from './updater.js';
+import { createUpdater, compareVersions } from './updater.js';
 
 const exec = promisify(execFile);
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -202,13 +202,30 @@ function handle(channel, callback) {
   });
 }
 
+// "What's new" after an update: once, on the first window after the version changed.
+// A missing marker with an existing session means an upgrade from before 0.7.1.
+let whatsNewTaken = false;
+async function whatsNew() {
+  if (whatsNewTaken || !app.isPackaged || process.env.CMDOMEN_SMOKE_DIR) return null;
+  whatsNewTaken = true;
+  const marker = join(app.getPath('userData'), 'last-version');
+  let previous = '';
+  try { previous = (await readFile(marker, 'utf8')).trim(); } catch { /* First run of a version that writes it. */ }
+  if (previous === version) return null;
+  await writeFile(marker, version, { mode: 0o600 }).catch(() => {});
+  const upgraded = previous ? compareVersions(version, previous) > 0 : await stat(sessionFile).then(() => true, () => false);
+  if (!upgraded) return null;
+  const notes = await readFile(join(sourceRoot, 'release-notes', `v${version}.md`), 'utf8').catch(() => '');
+  return { version, previous, notes: notes.slice(0, 12_000) };
+}
+
 function installIPC() {
-  handle('app:boot', async (event) => {
+  handle('app:boot', async (event, _value, win) => {
     let saved = null;
     if (config.session.restoreTabs && windows.size === 1 && !sessions.size) {
       try { saved = serializeSession(JSON.parse(await readFile(sessionFile, 'utf8'))); } catch { /* First launch or invalid session. */ }
     }
-    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, accessibility: app.accessibilitySupportEnabled, shortcuts: shortcutTable(process.platform), version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged };
+    return { settings: publicSettings(), session: saved, home: os.homedir(), dark: nativeTheme.shouldUseDarkColors, accessibility: app.accessibilitySupportEnabled, shortcuts: shortcutTable(process.platform), version, smoke: !!process.env.CMDOMEN_SMOKE_DIR && !app.isPackaged, whatsNew: win !== settingsWindow ? await whatsNew() : null };
   });
   handle('pty:create', async (event, value) => {
     if (quitting) throw new Error('cmdOmen is quitting');
@@ -460,7 +477,7 @@ manager = createPtyManager({ platform: process.platform, pwsh, version, wrapper,
 updater = createUpdater({
   platform: process.platform, version, packaged: app.isPackaged && !process.env.CMDOMEN_SMOKE_DIR, broadcast,
   openExternal: (url) => shell.openExternal(url), autoCheck: () => config.general?.autoUpdate !== false,
-  log: (line) => console.error(line),
+  log: (line) => console.error(line), dataDir: app.getPath('userData'), quit: () => app.quit(),
 });
 installIPC();
 installMenu(dispatch, openSettings, () => createWindow(), () => { void updater.check().then((status) => updateDialog(status)); });

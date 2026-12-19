@@ -1,5 +1,6 @@
 import { el, button, icon, showError, keyLabel, toast } from './dom.js';
 import { reducedMotion } from './motion.js';
+import { showUpdateDialog } from './update-dialog.js';
 
 export function columnWidths({ width = 1380, tabsHidden = false, contextHidden = false, left, right } = {}) {
   const bounded = (value, fallback, min, max) => Math.round(Math.max(min, Math.min(max, Number.isFinite(value) ? value : fallback)));
@@ -30,21 +31,27 @@ export function createTitlebar(app, root, selector) {
   const location = el('span', 'workspace-location', 'Terminal');
   const branch = el('span', 'titlebar-branch');
   const actions = el('div', 'titlebar-actions');
-  // Update pill: Mac opens the new DMG download, Windows restarts into the downloaded installer.
-  const update = button('Update', () => window.omen.updates.install().catch(showError), { glyph: 'arrow', className: 'update-pill' });
+  // Update pill: opens the update popup (release notes + restart / download).
+  let latest = null;
+  const update = button('Update', () => showUpdateDialog(latest), { glyph: 'arrow', className: 'update-pill' });
   update.hidden = true;
   let announced = '';
   function showUpdate(status) {
     const state = status?.state;
     update.hidden = !['available', 'downloading', 'ready'].includes(state);
     if (update.hidden) return;
-    update.disabled = state === 'downloading';
+    latest = status;
     const label = state === 'ready' ? 'Restart to update' : state === 'downloading' ? `Downloading ${status.version}${status.percent ? ` · ${status.percent}%` : ''}` : `Update ${status.version}`;
     update.lastChild.textContent = label;
-    update.title = state === 'available' ? `cmdOmen ${status.version} is out. Download it, then drag it to Applications.` : state === 'ready' ? `cmdOmen ${status.version} is downloaded. Restart to install it.` : 'Downloading the update in the background';
+    update.title = state === 'ready' ? `cmdOmen ${status.version} is downloaded. Restart to install it.` : state === 'downloading' ? 'Downloading the update in the background' : `cmdOmen ${status.version} is out.`;
     update.setAttribute('aria-label', label);
+    // Pop up once per version when it is ready to install (or must be downloaded by hand).
     const key = `${state}:${status.version}`;
-    if ((state === 'available' || state === 'ready') && announced !== key) { announced = key; toast(state === 'ready' ? `cmdOmen ${status.version} is ready. Click “Restart to update” in the title bar.` : `cmdOmen ${status.version} is available. Click “Update” in the title bar.`); }
+    if ((state === 'ready' || state === 'available') && announced !== key) {
+      announced = key;
+      if (document.hasFocus()) showUpdateDialog(status);
+      else toast(`cmdOmen ${status.version} is available. Click “${label}” in the title bar.`);
+    }
   }
   window.omen.updates.status().then(showUpdate).catch(() => {});
   window.omen.updates.onStatus(showUpdate);

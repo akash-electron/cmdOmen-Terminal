@@ -1,6 +1,8 @@
 # Push a version tag (git tag v0.6.1 && git push origin v0.6.1) and this builds
 # the Mac DMG and the Windows installer and publishes them as one GitHub release.
-# Installed apps find it there: Windows updates itself, the Mac app offers the DMG.
+# Installed apps find it there and update themselves on restart (the Mac app checks
+# the DMG against cmdOmen-arm64.dmg.sha256). Notes for the update popup come from
+# release-notes/<tag>.md (## Features, ## Fixes); without one GitHub writes them.
 # Tags with a hyphen (v0.7.0-beta.1) become pre-releases, which apps ignore.
 name: Release
 
@@ -30,6 +32,7 @@ jobs:
             script: dist
             files: |
               release/cmdOmen-arm64.dmg
+              release/cmdOmen-arm64.dmg.sha256
           - os: windows-latest
             script: dist:win
             files: |
@@ -57,6 +60,9 @@ jobs:
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Checksum the Mac DMG for in-app updates
+        if: runner.os == 'macOS'
+        run: cd release && shasum -a 256 cmdOmen-arm64.dmg > cmdOmen-arm64.dmg.sha256 && cat cmdOmen-arm64.dmg.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
@@ -67,6 +73,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          sparse-checkout: release-notes
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -78,8 +88,11 @@ jobs:
           ls -la dist
           flags=()
           [[ "$TAG" == *-* ]] && flags+=(--prerelease)
+          notes=(--generate-notes)
+          [ -f "release-notes/$TAG.md" ] && notes=(--notes-file "release-notes/$TAG.md")
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber -R "$GITHUB_REPOSITORY"
+            [ -f "release-notes/$TAG.md" ] && gh release edit "$TAG" --notes-file "release-notes/$TAG.md" -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --title "cmdOmen ${TAG#v}" --generate-notes "${flags[@]}"
+            gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --title "cmdOmen ${TAG#v}" "${notes[@]}" "${flags[@]}"
           fi
